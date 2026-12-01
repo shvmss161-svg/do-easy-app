@@ -415,9 +415,11 @@
   }
 
   function canAddProduct(b) {
-    const lim = PLAN_LIMITS[b.plan || 'Free'] || PLAN_LIMITS.Free;
+    const curPlan = b.plan || 'Free';
+    const lim = PLAN_LIMITS[curPlan] || PLAN_LIMITS.Free;
     if ((b.products || []).length >= lim.maxProducts) {
-      toast(`Product limit reached (${lim.maxProducts} on ${b.plan || 'Free'} plan). Upgrade in Settings!`, 'error');
+      toast(`Product limit reached (${lim.maxProducts} on ${curPlan} plan). Upgrade to add more!`, 'error');
+      openSubscriptionPayModal(curPlan === 'Free' ? 'Basic' : 'Pro');
       return false;
     }
     return true;
@@ -1192,7 +1194,10 @@
       const list = b.products.filter(p => !q || p.name.toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q));
       container.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
-          <h1 class="text-xl font-bold">${t('inventory')}</h1>
+          <div>
+            <h1 class="text-xl font-bold">${t('inventory')}</h1>
+            <span class="text-xs text-slate-500 muted-text">Products: ${b.products.length} / ${(PLAN_LIMITS[b.plan || 'Free'] || PLAN_LIMITS.Free).maxProducts === Infinity ? '∞' : (PLAN_LIMITS[b.plan || 'Free'] || PLAN_LIMITS.Free).maxProducts} (${b.plan || 'Free'} Plan)</span>
+          </div>
           <button id="addProdBtn" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-sm font-semibold">${t('addProduct')}</button>
         </div>
         <div class="bg-white border border-slate-200 rounded-2xl overflow-x-auto mb-6 card-surface">
@@ -1557,7 +1562,11 @@
         try {
           const parsed = JSON.parse(document.getElementById('importJsonArea').value);
           if (Array.isArray(parsed.customers)) b.customers.push(...parsed.customers);
-          if (Array.isArray(parsed.products)) b.products.push(...parsed.products);
+          if (Array.isArray(parsed.products)) {
+            const lim = PLAN_LIMITS[b.plan || 'Free'] || PLAN_LIMITS.Free;
+            const room = lim.maxProducts === Infinity ? parsed.products.length : Math.max(0, lim.maxProducts - b.products.length);
+            b.products.push(...parsed.products.slice(0, room));
+          }
           if (Array.isArray(parsed.orders)) b.orders.push(...parsed.orders);
           if (Array.isArray(parsed.transactions)) b.transactions.push(...parsed.transactions);
           saveState(); renderAll(); toast('Records imported successfully!');
