@@ -463,7 +463,15 @@
 
   function biz() {
     if (!state.businesses || !state.businesses.length) return null;
-    return state.businesses.find(b => b.id === state.activeBusinessId) || state.businesses[0];
+    const found = state.businesses.find(b => b.id === state.activeBusinessId) || state.businesses[0];
+    if (found && found.plan && found.plan !== 'Free' && found.planExpiresAt) {
+      if (Date.now() > new Date(found.planExpiresAt).getTime()) {
+        found.plan = 'Free';
+        found.planExpiresAt = null;
+        saveState();
+      }
+    }
+    return found;
   }
 
   function t(key) {
@@ -599,7 +607,8 @@
     document.getElementById('subUtrForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const utr = String(new FormData(e.target).get('utr') || '').trim();
-      b.pendingSubscription = { plan: planName, utr, date: todayISO(), status: 'pending_verification' };
+      const expDate = new Date(Date.now() + 30 * 86400000).toISOString();
+      b.pendingSubscription = { plan: planName, utr, date: todayISO(), expiresAt: expDate, status: 'pending_verification' };
       saveState(); closeModal(); renderAll(); toast(`UTR ${utr} submitted for ${planName} verification!`);
     });
   }
@@ -679,7 +688,8 @@
     if (b) {
       const lim = PLAN_LIMITS[b.plan || 'Free'] || PLAN_LIMITS.Free;
       const used = getTodayBillCount(b);
-      document.getElementById('planBadge').textContent = `${b.plan || 'Free'} • ${used}/${lim.dailyBills === Infinity ? '∞' : lim.dailyBills} bills today`;
+      const daysLeft = (b.plan && b.plan !== 'Free' && b.planExpiresAt) ? Math.max(0, Math.ceil((new Date(b.planExpiresAt).getTime() - Date.now()) / 86400000)) + 'd left • ' : '';
+      document.getElementById('planBadge').textContent = `${b.plan || 'Free'} • ${daysLeft}${used}/${lim.dailyBills === Infinity ? '∞' : lim.dailyBills} bills today`;
     } else {
       document.getElementById('planBadge').textContent = 'Free Plan';
     }
@@ -781,11 +791,48 @@
         </div>
       `;
       document.getElementById('googleLoginBtn').addEventListener('click', () => {
-        state.isSignedIn = true; saveState(); renderAll(); toast('Signed in with Google!');
+        const savedEmails = state.savedGoogleAccounts || [];
+        openModal(`
+          <div class="text-center mb-3">
+            <div class="w-10 h-10 rounded-full bg-teal-50 text-teal-700 font-bold flex items-center justify-center mx-auto mb-2">G</div>
+            <h2 class="text-lg font-bold">Choose a Google Account</h2>
+            <p class="text-xs text-slate-500">Enter your Gmail ID to continue to DO EASY</p>
+          </div>
+          ${savedEmails.length ? `
+            <div class="space-y-1.5 mb-3">
+              ${savedEmails.map(em => `<button type="button" data-pick-gmail="${em}" class="w-full text-left px-3 py-2 border rounded-xl text-xs font-semibold hover:bg-slate-50 flex items-center justify-between"><span>${em}</span><span class="text-teal-700">Select →</span></button>`).join('')}
+            </div>
+          ` : ''}
+          <form id="gmailPickForm" class="space-y-3 text-sm">
+            <input name="gmail" type="email" required placeholder="yourname@gmail.com" pattern=".+@.+\..+" class="w-full border rounded-xl px-3 py-2 input-field" />
+            <div class="flex justify-end gap-2">
+              <button type="button" id="cancelModalBtn" class="px-4 py-2 border rounded-xl text-xs">${t('cancel')}</button>
+              <button type="submit" class="px-4 py-2 bg-teal-600 text-white rounded-xl text-xs font-semibold">Continue</button>
+            </div>
+          </form>
+        `);
+        document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
+        document.querySelectorAll('[data-pick-gmail]').forEach(btn => btn.addEventListener('click', () => {
+          const em = btn.getAttribute('data-pick-gmail');
+          state.currentUserEmail = em;
+          state.isSignedIn = true;
+          saveState(); closeModal(); renderAll(); toast(`Signed in as ${em}`);
+        }));
+        document.getElementById('gmailPickForm').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const em = String(new FormData(e.target).get('gmail') || '').trim().toLowerCase();
+          if (!em.includes('@')) { toast('Enter a valid Gmail address', 'warn'); return; }
+          state.savedGoogleAccounts = Array.from(new Set([em, ...(state.savedGoogleAccounts || [])])).slice(0, 5);
+          state.currentUserEmail = em;
+          state.isSignedIn = true;
+          saveState(); closeModal(); renderAll(); toast(`Signed in as ${em}`);
+        });
       });
       document.getElementById('emailLoginForm').addEventListener('submit', (e) => {
         e.preventDefault();
-        state.isSignedIn = true; saveState(); renderAll(); toast('Signed in!');
+        const em = String(new FormData(e.target).get('email') || '').trim();
+        state.currentUserEmail = em;
+        state.isSignedIn = true; saveState(); renderAll(); toast(`Signed in as ${em}`);
       });
       return;
     }
