@@ -14,6 +14,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Tamil:wght@400;500;600;700&display=swap');
     body { font-family: 'Inter', 'Noto Sans Tamil', sans-serif; }
@@ -391,14 +392,23 @@
 
   function getTodayBillCount(b) {
     const today = todayISO();
-    return (b.orders || []).filter(o => o.date === today && o.status !== 'cancelled').length;
+    const logged = (b.dailyBillLog && b.dailyBillLog[today]) || 0;
+    const active = (b.orders || []).filter(o => o.date === today && o.status !== 'cancelled').length;
+    return Math.max(logged, active);
+  }
+
+  function recordBillCreated(b) {
+    const today = todayISO();
+    b.dailyBillLog = b.dailyBillLog || {};
+    b.dailyBillLog[today] = getTodayBillCount(b) + 1;
   }
 
   function canCreateBill(b) {
     const lim = PLAN_LIMITS[b.plan || 'Free'] || PLAN_LIMITS.Free;
     const used = getTodayBillCount(b);
     if (used >= lim.dailyBills) {
-      toast(`Daily limit reached (${used}/${lim.dailyBills} bills on ${b.plan || 'Free'} plan). Upgrade in Settings!`, 'error');
+      toast(`Daily limit reached (${used}/${lim.dailyBills} bills on ${b.plan || 'Free'} plan). Upgrade to continue!`, 'error');
+      openSubscriptionPayModal('Basic');
       return false;
     }
     return true;
@@ -431,6 +441,7 @@
         upiId: '',
       },
       copyrightOwner: '',
+      platformPayment: { razorpayKeyId: '', platformUpiId: 'Shvmss161@axl' },
       businesses: []
     };
   }
@@ -481,7 +492,89 @@
     setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, 3000);
   }
 
-  function openModal(html) {
+  function openSubscriptionPayModal(planName) {
+    const b = biz();
+    const info = PLAN_LIMITS[planName] || PLAN_LIMITS.Basic;
+    const amtMap = { Basic: 499, Pro: 999, Business: 2499 };
+    const amt = amtMap[planName] || 499;
+    const pp = state.platformPayment || {};
+    openModal(`
+      <h2 class="text-lg font-bold mb-1">Upgrade to ${planName} (${info.price})</h2>
+      <p class="text-xs text-slate-500 mb-4">${info.desc}</p>
+      <div class="space-y-3 text-sm">
+        <div class="p-3.5 rounded-xl border border-teal-200 bg-teal-50/50">
+          <div class="font-semibold text-teal-800 mb-1">Option 1: Pay via Razorpay (UPI / Card / NetBanking)</div>
+          <p class="text-[11px] text-slate-600 mb-2">Instant automatic activation. Amount settles directly to platform owner's Razorpay bank account.</p>
+          <button id="payWithRzpBtn" class="w-full py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-semibold">Pay ₹${amt} with Razorpay</button>
+        </div>
+
+        <div class="p-3.5 rounded-xl border border-slate-200">
+          <div class="font-semibold mb-1">Option 2: Direct UPI Transfer</div>
+          ${pp.platformUpiId ? `<div class="text-xs mb-2">Pay ₹${amt} to UPI ID: <strong>${pp.platformUpiId}</strong></div><div class="flex items-center gap-3 mb-2"><div id="subUpiQr" class="p-1 bg-white border rounded-lg"></div><div class="space-y-1.5">
+              <button type="button" id="openUpiAppBtn" class="w-full px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold">Pay ₹${amt} via UPI App</button>
+              <button type="button" id="copyUpiIdBtn" class="w-full px-3 py-1.5 border border-slate-300 rounded-xl text-[11px] font-semibold">Copy UPI: ${pp.platformUpiId}</button>
+            </div></div>` : '<p class="text-[11px] text-amber-700 mb-2">Platform UPI ID not configured yet.</p>'}
+          <form id="subUtrForm" class="flex flex-col sm:flex-row gap-2">
+            <input name="utr" required placeholder="Enter 12-digit UPI UTR / Ref No." class="w-full sm:flex-1 border rounded-xl px-3 py-2 text-xs input-field" />
+            <button type="submit" class="w-full sm:w-auto px-4 py-2 bg-slate-800 text-white rounded-xl text-xs font-semibold shrink-0">Submit UTR</button>
+          </form>
+        </div>
+      </div>
+      <div class="flex justify-end mt-4"><button id="cancelModalBtn" class="px-4 py-2 border rounded-xl text-xs">${t('cancel')}</button></div>
+    `);
+    document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
+    const upiBtn = document.getElementById('openUpiAppBtn');
+    if (upiBtn && pp.platformUpiId) {
+      upiBtn.addEventListener('click', () => {
+        const upiUrl = `upi://pay?pa=${encodeURIComponent(pp.platformUpiId)}&pn=DO%20EASY&am=${amt}&cu=INR`;
+        try { window.location.href = upiUrl; } catch (err) {}
+        toast(`Opening UPI app for ₹${amt}... Or scan QR / copy ${pp.platformUpiId}`);
+      });
+    }
+    const copyUpiBtn = document.getElementById('copyUpiIdBtn');
+    if (copyUpiBtn && pp.platformUpiId) {
+      copyUpiBtn.addEventListener('click', () => {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(pp.platformUpiId).then(() => toast(`Copied UPI ID: ${pp.platformUpiId}`)).catch(() => {});
+        } else {
+          const ta = document.createElement('textarea'); ta.value = pp.platformUpiId; document.body.appendChild(ta); ta.select();
+          document.execCommand('copy'); ta.remove(); toast(`Copied UPI ID: ${pp.platformUpiId}`);
+        }
+      });
+    }
+    if (pp.platformUpiId && document.getElementById('subUpiQr') && window.QRCode) {
+      new QRCode(document.getElementById('subUpiQr'), {
+        text: `upi://pay?pa=${encodeURIComponent(pp.platformUpiId)}&pn=DO%20EASY&am=${amt}&cu=INR`,
+        width: 90, height: 90
+      });
+    }
+    document.getElementById('payWithRzpBtn').addEventListener('click', () => {
+      if (!pp.razorpayKeyId) {
+        toast('Razorpay Key ID not set yet. Connect your Razorpay Merchant Key first!', 'warn');
+        return;
+      }
+      if (!window.Razorpay) { toast('Razorpay checkout script not loaded', 'error'); return; }
+      const rzp = new window.Razorpay({
+        key: pp.razorpayKeyId,
+        amount: amt * 100,
+        currency: 'INR',
+        name: 'DO EASY',
+        description: `${planName} Subscription`,
+        handler: function() {
+          b.plan = planName; saveState(); closeModal(); renderAll(); toast(`Subscribed to ${planName}!`);
+        }
+      });
+      rzp.open();
+    });
+    document.getElementById('subUtrForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const utr = String(new FormData(e.target).get('utr') || '').trim();
+      b.pendingSubscription = { plan: planName, utr, date: todayISO(), status: 'pending_verification' };
+      saveState(); closeModal(); renderAll(); toast(`UTR ${utr} submitted for ${planName} verification!`);
+    });
+  }
+
+    function openModal(html) {
     const bd = document.getElementById('modalBackdrop');
     document.getElementById('modalContent').innerHTML = html;
     bd.classList.remove('hidden');
@@ -1032,6 +1125,7 @@
           }
         });
         const newOrder = { id: 'o_' + Date.now(), orderNumber: ordNum, date: todayISO(), customerId: cust ? cust.id : null, customerName: custName, status: 'delivered', isGst: state.posIncludeGst, items: bill.items, subtotal: bill.sub, discount: 0, gst: bill.gst, transport: 0, total: bill.total, paid: bill.total, balance: 0, stockDeducted: true };
+        recordBillCreated(b);
         b.orders.unshift(newOrder);
         if (cust) cust.totalPurchases = Number(cust.totalPurchases || 0) + bill.total;
         b.transactions.unshift({ id: 'tx_' + Date.now(), date: todayISO(), type: 'income', method, amount: bill.total, description: `${ordNum} (${custName})` });
@@ -1470,7 +1564,12 @@
         } catch (err) { toast('Invalid JSON format', 'error'); }
       });
       container.querySelectorAll('[data-set-plan]').forEach(btn => btn.addEventListener('click', () => {
-        b.plan = btn.getAttribute('data-set-plan'); saveState(); renderAll(); toast(`Switched to ${b.plan} plan`);
+        const targetPlan = btn.getAttribute('data-set-plan');
+        if (targetPlan === 'Free') {
+          b.plan = 'Free'; saveState(); renderAll(); toast('Switched to Free plan');
+        } else {
+          openSubscriptionPayModal(targetPlan);
+        }
       }));
       const renderSettingsQr = () => {
         const box = document.getElementById('settingsQrPreview');
@@ -1699,6 +1798,7 @@
       const prevStock = Number(prod.stock);
       prod.stock = prevStock - qty;
       b.stockMovements.unshift({ id: 'sm_' + Date.now(), date: todayISO(), productId: prod.id, productName: prod.name, type: 'sale', qty, prev: prevStock, next: prod.stock, note: `Order ${orderNum}` });
+      recordBillCreated(b);
       b.orders.unshift({ id: 'o_' + Date.now(), orderNumber: orderNum, date: todayISO(), customerId: cust ? cust.id : null, customerName: custName, status: 'confirmed', isGst, items: [{ productId: prod.id, name: prod.name, qty, price: prod.sellingPrice, gstRate: prod.gstRate }], subtotal, discount, gst, transport, total, paid, balance, stockDeducted: true });
       if (cust) { cust.totalPurchases += total; cust.outstanding += balance; }
       if (paid > 0) b.transactions.unshift({ id: 'tx_' + Date.now(), date: todayISO(), type: 'income', method: fd.get('method'), amount: paid, description: `Order ${orderNum} (${custName})` });
@@ -2176,6 +2276,16 @@
   });
 
   document.getElementById('addBusinessBtn').addEventListener('click', () => {
+    const curBiz = biz();
+    if (curBiz) {
+      const curPlan = curBiz.plan || 'Free';
+      const maxBiz = curPlan === 'Business' ? Infinity : curPlan === 'Pro' ? 3 : 1;
+      if (state.businesses.length >= maxBiz) {
+        toast(`${curPlan} plan allows ${maxBiz} business. Upgrade to Pro/Business to add more!`, 'warn');
+        openSubscriptionPayModal('Pro');
+        return;
+      }
+    }
     openModal(`
       <h2 class="text-lg font-bold mb-4">Create New Business</h2>
       <form id="newBizForm" class="space-y-3 text-sm">
