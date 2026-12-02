@@ -1945,53 +1945,113 @@
 
   function openNewOrderModal() {
     const b = biz();
+    if (!b.products.length) {
+      openModal(`
+        <h2 class="text-lg font-bold mb-2">${t('newOrder')}</h2>
+        <p class="text-sm text-slate-600 mb-4">You don't have any products in <strong>${b.name}</strong> yet. Add at least one product (or record a Purchase) before creating an order.</p>
+        <div class="flex justify-end gap-2">
+          <button type="button" id="cancelModalBtn" class="px-4 py-2 border rounded-xl text-sm">${t('cancel')}</button>
+          <button type="button" id="goAddProdBtn" class="px-4 py-2 bg-teal-600 text-white rounded-xl text-sm font-semibold">+ Add Product Now</button>
+        </div>
+      `);
+      document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
+      document.getElementById('goAddProdBtn').addEventListener('click', () => { closeModal(); openAddProductModal(); });
+      return;
+    }
     openModal(`
-      <h2 class="text-lg font-bold mb-4">${t('newOrder')}</h2>
+      <h2 class="text-lg font-bold mb-3">${t('newOrder')}</h2>
       <form id="orderForm" class="space-y-3 text-sm">
-        <select name="customerId" class="w-full border rounded-xl px-3 py-2 input-field">
-          <option value="walkin">Walk-in Customer</option>
-          ${b.customers.map(c => `<option value="${c.id}">${c.name}</option>`).join('')}
-        </select>
-        <div class="grid grid-cols-2 gap-2">
-          <select name="productId" class="border rounded-xl px-3 py-2 input-field">
-            ${b.products.map(p => `<option value="${p.id}">${p.name} (${fmtMoney(p.sellingPrice)} | Stock: ${p.stock})</option>`).join('')}
+        <div>
+          <label class="block text-xs font-semibold mb-1">Customer</label>
+          <select name="customerId" class="w-full border rounded-xl px-3 py-2 input-field">
+            <option value="walkin">Walk-in Customer</option>
+            ${b.customers.map(c => `<option value="${c.id}">${c.name}</option>`).join('')}
           </select>
-          <input name="qty" type="number" min="0.01" step="any" value="1" required placeholder="Qty" class="border rounded-xl px-3 py-2 input-field" />
         </div>
-        <div class="grid grid-cols-3 gap-2">
-          <input name="discount" type="number" min="0" value="0" placeholder="Discount" class="border rounded-xl px-3 py-2 input-field" />
-          <input name="transport" type="number" min="0" value="0" placeholder="Transport" class="border rounded-xl px-3 py-2 input-field" />
-          <input name="paid" type="number" min="0" value="0" placeholder="Advance Paid" class="border rounded-xl px-3 py-2 input-field" />
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-semibold mb-1">Product *</label>
+            <select id="ordProdSel" name="productId" class="w-full border rounded-xl px-3 py-2 input-field">
+              ${b.products.map(p => `<option value="${p.id}">${p.name} (${fmtMoney(p.sellingPrice)} | Stock: ${p.stock} ${p.unit})</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1">Quantity *</label>
+            <input id="ordQtyInp" name="qty" type="number" min="0.01" step="any" value="1" required class="w-full border rounded-xl px-3 py-2 input-field font-semibold" />
+          </div>
         </div>
-        <div class="flex items-center justify-between gap-2">
-          <select name="method" class="flex-1 border rounded-xl px-3 py-2 input-field"><option value="cash">Cash</option><option value="upi">UPI</option><option value="bank">Bank</option></select>
-          <label class="flex items-center gap-2 text-xs font-semibold px-3 py-2 border rounded-xl cursor-pointer">
-            <input type="checkbox" name="includeGst" checked class="w-4 h-4 accent-teal-600" /> GST Bill
-          </label>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-xs font-semibold mb-1">Discount</label>
+            <input id="ordDiscInp" name="discount" type="number" min="0" step="any" value="0" class="w-full border rounded-xl px-3 py-2 input-field" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1">Transport</label>
+            <input id="ordTransInp" name="transport" type="number" min="0" step="any" value="0" class="w-full border rounded-xl px-3 py-2 input-field" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1">Advance Paid</label>
+            <input id="ordPaidInp" name="paid" type="number" min="0" step="any" value="0" class="w-full border rounded-xl px-3 py-2 input-field" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1">Payment Method</label>
+            <select name="method" class="w-full border rounded-xl px-3 py-2 input-field">
+              <option value="cash">Cash</option><option value="upi">UPI</option><option value="bank">Bank</option>
+            </select>
+          </div>
         </div>
-        <div class="flex justify-end gap-2 pt-2">
+        <label class="flex items-center justify-between text-xs font-semibold px-3 py-2 border rounded-xl cursor-pointer bg-slate-50">
+          <span>GST Bill (Tax Invoice)</span>
+          <input id="ordGstChk" type="checkbox" name="includeGst" checked class="w-4 h-4 accent-teal-600" />
+        </label>
+        <div class="p-2.5 rounded-xl bg-teal-50 text-teal-900 text-xs font-semibold flex justify-between">
+          <span>Order Total:</span>
+          <span id="ordLiveTotal">${fmtMoney(0)}</span>
+        </div>
+        <div class="flex justify-end gap-2 pt-1">
           <button type="button" id="cancelModalBtn" class="px-4 py-2 border rounded-xl">${t('cancel')}</button>
           <button type="submit" class="px-4 py-2 bg-teal-600 text-white rounded-xl font-semibold">${t('save')}</button>
         </div>
       </form>
     `);
+
+    const updateOrdTotal = () => {
+      const prod = b.products.find(p => p.id === document.getElementById('ordProdSel').value);
+      const q = Number(document.getElementById('ordQtyInp').value || 0);
+      const d = Number(document.getElementById('ordDiscInp').value || 0);
+      const tr = Number(document.getElementById('ordTransInp').value || 0);
+      const useGst = document.getElementById('ordGstChk').checked;
+      if (!prod) return;
+      const sub = q * Number(prod.sellingPrice);
+      const gst = useGst ? Math.round(sub * (Number(prod.gstRate || 0) / 100) * 100) / 100 : 0;
+      document.getElementById('ordLiveTotal').textContent = fmtMoney(Math.max(0, sub + gst - d + tr));
+    };
+    ['ordProdSel', 'ordQtyInp', 'ordDiscInp', 'ordTransInp', 'ordGstChk'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('input', updateOrdTotal);
+      if (el) el.addEventListener('change', updateOrdTotal);
+    });
+    updateOrdTotal();
+
     document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
+    let ordSubmitting = false;
     document.getElementById('orderForm').addEventListener('submit', (e) => {
       e.preventDefault();
+      if (ordSubmitting) return;
       if (!canCreateBill(b)) return;
       const fd = new FormData(e.target);
       const cid = fd.get('customerId');
       const cust = cid === 'walkin' ? null : b.customers.find(c => c.id === cid);
       const custName = cust ? cust.name : 'Walk-in Customer';
       const prod = b.products.find(p => p.id === fd.get('productId'));
-      if (!prod) {
-        if (!canAddProduct(b)) return; toast('Add a product first', 'warn'); return; }
+      if (!prod) { toast('Add a product first', 'warn'); return; }
       const reqQty = Number(fd.get('qty'));
       if (reqQty > Number(prod.stock || 0)) {
         toast(`Only ${prod.stock} ${prod.unit} available for ${prod.name}!`, 'error');
         return;
       }
-      const qty = Number(fd.get('qty'));
+      ordSubmitting = true;
+      const qty = reqQty;
       const discount = Number(fd.get('discount') || 0);
       const transport = Number(fd.get('transport') || 0);
       const paid = Number(fd.get('paid') || 0);
