@@ -1486,7 +1486,7 @@
                   <td class="px-4 py-3 font-medium">${emp.name}<div class="text-xs text-slate-400">${emp.phone}</div></td>
                   <td class="px-4 py-3">${emp.role}</td>
                   <td class="px-4 py-3 text-right font-medium">${fmtMoney(emp.salary)} <span class="text-[11px] text-slate-500">/ ${emp.salaryType || "Monthly"}</span></td>
-                  <td class="px-4 py-3 text-right">${fmtMoney(emp.advance)}</td>
+                  <td class="px-4 py-3 text-right whitespace-nowrap"><span class="font-semibold mr-1.5">${fmtMoney(emp.advance || 0)}</span><button data-adv-emp="${emp.id}" class="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800 text-[11px] font-bold">+ Add</button></td>
                   <td class="px-4 py-3">
                     <select data-att-emp="${emp.id}" class="text-xs border border-slate-300 rounded-lg px-2 py-1 input-field">
                       ${['present','absent','half_day','leave'].map(a => `<option value="${a}" ${emp.attendance === a ? 'selected' : ''}>${a}</option>`).join('')}
