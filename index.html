@@ -1553,8 +1553,8 @@
             </div>
             <div id="aiReplyBox" class="flex-1 min-h-[140px] bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm mb-3 whitespace-pre-line input-field">Ask any question about your sales, profit, stock, or pending payments.</div>
             <div class="flex gap-2">
-              <input id="aiPromptInput" type="text" placeholder="Ask in English or Tamil..." class="flex-1 border border-slate-300 rounded-xl px-3 py-2 text-sm input-field" />
-              <button id="aiSendBtn" class="px-4 py-2 bg-teal-600 text-white rounded-xl text-sm font-semibold">${t('askAi')}</button>
+              <input id="aiPromptInput" type="text" placeholder="Ask any business question..." class="flex-1 min-w-0 border border-slate-300 rounded-xl px-3 py-2 text-sm input-field" />
+              <button id="aiSendBtn" class="px-3.5 py-2 bg-teal-600 text-white rounded-xl text-sm font-semibold shrink-0 whitespace-nowrap">${t('askAi')}</button>
             </div>
           </div>
 
@@ -2484,6 +2484,20 @@
           if (inp) inp.focus();
         }
       };
+      const hangTimer = setTimeout(() => {
+        if (!gotResult) {
+          try { rec.stop(); } catch (err) {}
+          activeRec = null;
+          if (box) box.textContent = 'WebView mic did not hear audio. Tap the white box above, press your phone keyboard Mic 🎙️ to speak, then tap "Run Command".';
+          if (inp) inp.focus();
+        }
+      }, 5000);
+      const origResult = rec.onresult;
+      rec.onresult = (ev) => { clearTimeout(hangTimer); origResult(ev); };
+      const origErr = rec.onerror;
+      rec.onerror = (ev) => { clearTimeout(hangTimer); origErr(ev); };
+      const origEnd = rec.onend;
+      rec.onend = () => { clearTimeout(hangTimer); origEnd(); };
       rec.start();
       if (box) box.textContent = 'Listening... Speak now!';
       toast('Listening...');
