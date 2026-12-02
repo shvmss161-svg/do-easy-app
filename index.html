@@ -2410,7 +2410,8 @@
     if (cmdInp) cmdInp.value = cmd;
     const cl = cmd.toLowerCase();
     const numMatch = cl.match(/(\d+(?:\.\d+)?)/);
-    if (/expense|செலவு|खर्च|ఖర్చు|ವೆಚ್ಚ|ചെലവ്/.test(cl) && numMatch) {
+
+    if (/expense|spend|செலவு|खर्च|ఖర్చు|ವೆಚ್ಚ|ചെലവ്/.test(cl) && numMatch) {
       const amt = Number(numMatch[1]);
       box.innerHTML = `<div class="mb-2">Confirm adding expense of <strong>${fmtMoney(amt)}</strong>?</div>
         <button id="confirmVoiceExp" class="px-3 py-1.5 bg-teal-600 text-white rounded-lg text-xs font-semibold mr-2">Confirm & Save</button>`;
@@ -2419,53 +2420,76 @@
         b.transactions.unshift({ id: 'tx_' + Date.now(), date: todayISO(), type: 'expense', method: 'cash', amount: amt, description: 'Voice Expense' });
         saveState(); renderAll(); toast('Voice expense saved!');
       });
-    } else if (cl.includes('customer') && cl.includes('named')) {
-      const name = cmd.split(/named/i)[1].trim();
-      b.customers.unshift({ id: 'c_' + Date.now(), name, phone: '', whatsapp: '', type: 'retail', address: '', totalPurchases: 0, outstanding: 0 });
-      saveState(); box.textContent = `Added customer "${name}".`; toast(`Customer ${name} added`);
-    } else if (/sales|விற்பனை|बिक्री|అమ్మకాలు|ಮಾರಾಟ|വിൽപ്പന/.test(cl)) {
+    } else if (/customer/.test(cl) && /(named|name|add|new)/.test(cl) && !/show|list|how many/.test(cl)) {
+      let name = cmd.replace(/.*?(named|name is|add customer|new customer|customer)\s+/i, '').trim();
+      if (name) {
+        b.customers.unshift({ id: 'c_' + Date.now(), name, phone: '', whatsapp: '', type: 'retail', address: '', totalPurchases: 0, outstanding: 0 });
+        saveState(); box.textContent = `Added customer "${name}".`; toast(`Customer ${name} added`);
+      } else {
+        box.textContent = 'Please say the customer name, e.g. "Add customer Ravi".';
+      }
+    } else if (/sales|விற்பனை|बिक्री|అమ్మకాలు|ಮಾರಾಟ|വിൽപ്പന/.test(cl) && !/improve|suggest|tip|grow/.test(cl)) {
       box.textContent = `${L.today}: ${fmtMoney(m.todaySales)} (${L.total}: ${fmtMoney(m.totalSales)})`;
-    } else if (/pending|நிலுவை|பாக்கி|बकाया|बाकी|బాకీ|ಬಾಕಿ|കുടിശ്ശിക/.test(cl)) {
-      box.textContent = `${L.out}: ${fmtMoney(m.customerOutstanding)}`;
-    } else if (/stock|இருப்பு|ஸ்டாக்|स्टॉक|స్టాక్|ದಾಸ್ತಾನು|സ്റ്റോക്ക്/.test(cl)) {
-      box.textContent = `${L.low}: ${m.lowStockItems.length} (${m.lowStockItems.map(p => p.name + ': ' + p.stock + ' ' + p.unit).join(', ') || L.allOk})`;
     } else {
-      box.textContent = `Command: "${cmd}". Try "Add 5000 rupees as an expense", "Add a new customer named Ravi", "Show today's sales", or "Show pending payments".`;
+      runAiQuery(cmd);
+      const aiReply = document.getElementById('aiReplyBox');
+      if (box && aiReply) {
+        box.style.whiteSpace = 'pre-line';
+        box.textContent = aiReply.textContent;
+      }
     }
   }
 
+  let activeRec = null;
   function startSpeechRecognition() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     const box = document.getElementById('voiceResultBox');
     const inp = document.getElementById('voiceCmdInput');
     if (!SR) {
-      if (box) box.textContent = 'In this mobile app, tap the box above and press the Mic icon 🎙️ on your phone keyboard, then tap "Run Command".';
+      if (box) box.textContent = 'Direct mic is not supported in this WebView. Tap the box above, press your keyboard Mic 🎙️, and tap "Run Command".';
       if (inp) { inp.focus(); inp.placeholder = 'Press your phone keyboard Mic 🎙️ here...'; }
       toast('Tap the box above & use your keyboard Mic 🎙️', 'warn');
       return;
     }
+    if (activeRec) {
+      try { activeRec.stop(); } catch (err) {}
+      activeRec = null;
+    }
     try {
       const rec = new SR();
+      activeRec = rec;
+      let gotResult = false;
       const srMap = { en: 'en-IN', ta: 'ta-IN', hi: 'hi-IN', te: 'te-IN', kn: 'kn-IN', ml: 'ml-IN' };
       rec.lang = srMap[state.lang] || 'en-IN';
       rec.interimResults = true;
       rec.onresult = (ev) => {
+        gotResult = true;
         const transcript = Array.from(ev.results).map(r => r[0].transcript).join(' ');
         if (inp) inp.value = transcript;
+        if (box) box.textContent = `Heard: "${transcript}"`;
         if (ev.results[ev.results.length - 1].isFinal) {
           handleVoiceCommand(transcript);
         }
       };
-      rec.onerror = () => {
-        if (box) box.textContent = 'Phone mic blocked in WebView. Tap the box above and press your phone keyboard Mic 🎙️, then tap "Run Command".';
+      rec.onerror = (ev) => {
+        activeRec = null;
+        if (box) box.textContent = `Mic unavailable (${ev && ev.error ? ev.error : 'blocked'}). Tap the box above, use your phone keyboard Mic 🎙️, and tap "Run Command".`;
         if (inp) inp.focus();
         toast('Use your phone keyboard Mic 🎙️ in the box above', 'warn');
+      };
+      rec.onend = () => {
+        activeRec = null;
+        if (!gotResult) {
+          if (box) box.textContent = 'No voice detected by WebView mic. Tap the box above, press your phone keyboard Mic 🎙️, and tap "Run Command".';
+          if (inp) inp.focus();
+        }
       };
       rec.start();
       if (box) box.textContent = 'Listening... Speak now!';
       toast('Listening...');
     } catch (err) {
-      if (box) box.textContent = 'Tap the box above and use your phone keyboard Mic 🎙️, then tap "Run Command".';
+      activeRec = null;
+      if (box) box.textContent = 'Tap the box above, press your phone keyboard Mic 🎙️, and tap "Run Command".';
       if (inp) inp.focus();
     }
   }
