@@ -1549,6 +1549,7 @@
               <button data-ai-q="How is today's sales and net profit?" class="px-2.5 py-1 bg-slate-100 rounded-lg text-xs hover:bg-slate-200">Sales & Profit</button>
               <button data-ai-q="Which items are low on stock?" class="px-2.5 py-1 bg-slate-100 rounded-lg text-xs hover:bg-slate-200">Low Stock Prediction</button>
               <button data-ai-q="Which customers have pending payments?" class="px-2.5 py-1 bg-slate-100 rounded-lg text-xs hover:bg-slate-200">Pending Payments</button>
+              <button data-ai-q="How to improve sales?" class="px-2.5 py-1 bg-teal-50 text-teal-800 border border-teal-200 rounded-lg text-xs hover:bg-teal-100 font-medium">Improve Sales Tips</button>
             </div>
             <div id="aiReplyBox" class="flex-1 min-h-[140px] bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm mb-3 whitespace-pre-line input-field">Ask any question about your sales, profit, stock, or pending payments.</div>
             <div class="flex gap-2">
@@ -1560,12 +1561,12 @@
           <div class="bg-white border border-slate-200 rounded-2xl p-5 card-surface">
             <h3 class="font-semibold mb-2">Voice Data Entry (Tamil & English)</h3>
             <p class="text-xs text-slate-500 mb-3">Try saying or clicking a command below. Financial entries require confirmation.</p>
-            <div class="flex gap-2 mb-3">
-              <button id="voiceMicBtn" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold flex items-center gap-2 shrink-0">
+            <div class="space-y-2 mb-3">
+              <button id="voiceMicBtn" class="w-full py-2 px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold flex items-center justify-center gap-2">
                 <i data-lucide="mic" class="w-4 h-4"></i> ${t('voiceBtn')}
               </button>
-              <input id="voiceCmdInput" type="text" placeholder="Or type / use keyboard mic..." class="flex-1 border border-slate-300 rounded-xl px-3 py-2 text-xs input-field" />
-              <button id="voiceRunBtn" class="px-3 py-2 bg-slate-800 text-white rounded-xl text-xs font-semibold shrink-0">Run</button>
+              <input id="voiceCmdInput" type="text" placeholder="Tap here &amp; use keyboard mic 🎙️ or type command..." class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm input-field" />
+              <button id="voiceRunBtn" class="w-full py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-semibold">Run Command</button>
             </div>
             <div class="space-y-1.5 mb-3">
               <button data-voice-sim="Add 5000 rupees as an expense" class="block w-full text-left px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs">"Add 5000 rupees as an expense"</button>
@@ -2302,25 +2303,97 @@
     const L = AI_LABELS[state.lang] || AI_LABELS.en;
     const ql = query.toLowerCase();
     let reply = '';
-    if (/stock|inventory|இருப்பு|ஸ்டாக்|स्टॉक|స్టాక్|ದಾಸ್ತಾನು|സ്റ്റോക്ക്/.test(ql)) {
+
+    // 1. Pricing, Margin & Discounts
+    if (/price|margin|discount|rate|cost|cheap|expensive|விலை|தள்ளுபடி|லாப விகிதம்/.test(ql)) {
+      const priced = b.products.filter(p => Number(p.sellingPrice) > 0 && Number(p.purchasePrice) > 0);
+      if (priced.length) {
+        const avgMargin = Math.round(priced.reduce((s, p) => s + ((p.sellingPrice - p.purchasePrice) / p.sellingPrice) * 100, 0) / priced.length);
+        const lowM = priced.filter(p => ((p.sellingPrice - p.purchasePrice) / p.sellingPrice) * 100 < 15);
+        reply = `Pricing & Margin Analysis (${b.name}):\n• Average Gross Margin: ${avgMargin}% across ${priced.length} products.\n` +
+          (lowM.length ? `• Low-margin items (<15%): ${lowM.map(p => p.name).join(', ')}. Avoid heavy discounts on these.\n` : '• All priced items have healthy margins (>15%).\n') +
+          '• Suggestion: Offer 3–5% bundle discounts only on high-margin items to increase average bill value.';
+      } else {
+        reply = `Pricing Suggestion (${b.name}): Add both Cost/Buy Price and Sell Price to your products in Inventory so I can calculate your exact profit margin and safe discount limits.`;
+      }
+    }
+    // 2. Purchases, Suppliers & Reordering
+    else if (/purchase|supplier|buy|reorder|vendor|கொள்முதல்|சப்ளையர்/.test(ql)) {
+      const supPay = b.suppliers.reduce((s, x) => s + Number(x.outstanding || 0), 0);
+      reply = `Purchase & Supplier Advisor (${b.name}):\n• Total Purchases: ${fmtMoney(m.totalPurchases)} (${b.purchases.length} entries)\n• Supplier Payables: ${fmtMoney(supPay)}\n` +
+        (m.lowStockItems.length ? `• Priority Reorder: ${m.lowStockItems.map(p => `${p.name} (${p.stock} ${p.unit} left)`).join(', ')}` : '• No urgent reorders needed right now.');
+    }
+    // 3. Staff, Salary & Attendance
+    else if (/staff|employee|salary|payroll|attendance|worker|பணியாளர்|சம்பளம்|வேலை/.test(ql)) {
+      const totalSal = b.employees.reduce((s, x) => s + Number(x.salary || 0), 0);
+      const presentCnt = b.employees.filter(x => x.attendance === 'present').length;
+      reply = `Staff & Payroll Summary (${b.name}):\n• Total Staff: ${b.employees.length} (Present today: ${presentCnt})\n• Monthly Salary Commitment: ${fmtMoney(totalSal)}\n` +
+        (b.employees.length ? '• Tip: Keep monthly payroll under 20–25% of collected sales for healthy cash flow.' : '• Add staff in Staff & Payroll to track attendance, advances, and salaries.');
+    }
+    // 4. Marketing, Offers, WhatsApp & Getting More Customers
+    else if (/market|offer|whatsapp|promo|advert|attract|new customer|repeat|மார்க்கெட்டிங்|ஆஃபர்|விளம்பரம்/.test(ql)) {
+      reply = `Marketing & Customer Growth Plan (${b.name} — ${b.industry}):\n` +
+        `1) Send a weekend/festival WhatsApp broadcast to your ${b.customers.length} customer(s) with a combo offer on your top products.\n` +
+        `2) Share GST/Cash Memo bills via WhatsApp after every Quick POS sale so customers save your shop number.\n` +
+        `3) Reward repeat VIP/wholesale buyers with priority delivery or small volume discounts.`;
+    }
+    // 5. GST, Tax & Billing
+    else if (/gst|tax|invoice|bill|cgst|sgst|ஜிஎஸ்டி|வரி|பில்/.test(ql)) {
+      const validOrds = b.orders.filter(o => o.status !== 'cancelled');
+      const totalGst = validOrds.reduce((s, o) => s + Number(o.gst || 0), 0);
+      reply = `GST & Billing Summary (${b.name}):\n• Total Bills: ${validOrds.length} | Total Billed: ${fmtMoney(m.totalSales)}\n• Total GST Recorded: ${fmtMoney(totalGst)}\n• Tip: Use the "GST Bill" checkbox in Quick POS for tax invoices, or uncheck it for Non-GST Cash Memos.`;
+    }
+    // 6. Stock & Inventory
+    else if (/stock|inventory|இருப்பு|ஸ்டாக்|स्टॉक|స్టాక్|ದಾಸ್ತಾನು|സ്റ്റോക്ക്/.test(ql)) {
       reply = m.lowStockItems.length
         ? `${L.low} (${m.lowStockItems.length}):\n` + m.lowStockItems.map(p => `• ${p.name}: ${p.stock} ${p.unit} (Min: ${p.minStock})`).join('\n')
         : `${L.allOk} (${b.products.length} products, ${m.totalStock} units)`;
-    } else if (/pending|payment|outstanding|நிலுவை|பாக்கி|बकाया|बाकी|బాకీ|ಬಾಕಿ|കുടിശ്ശിക/.test(ql)) {
+    }
+    // 7. Pending Payments & Receivables
+    else if (/pending|payment|outstanding|due|credit|நிலுவை|பாக்கி|बकाया|बाकी|బాకీ|ಬಾಕಿ|കുടിശ്ശിക/.test(ql)) {
       const pend = b.customers.filter(c => Number(c.outstanding) > 0);
       reply = pend.length
         ? `${L.out}: ${fmtMoney(m.customerOutstanding)}\n` + pend.map(c => `• ${c.name}: ${fmtMoney(c.outstanding)}`).join('\n')
         : L.noPend;
-    } else if (/expense|செலவு|खर्च|ఖర్చు|ವೆಚ್ಚ|ചെലവ്/.test(ql)) {
+    }
+    // 8. Expenses
+    else if (/expense|spend|rent|eb|electricity|transport|செலவு|खर्च|ఖర్చు|ವೆಚ್ಚ|ചെലവ്/.test(ql)) {
       reply = b.expenses.length
         ? `${L.exp}: ${fmtMoney(m.totalExpenses)}\n` + b.expenses.slice(0, 5).map(ex => `• ${ex.title} (${ex.category}): ${fmtMoney(ex.amount)}`).join('\n')
         : L.noExp;
-    } else if (/customer|வாடிக்கையாளர்|கஸ்டமர்|ग्राहक|కస్టమర్|ಗ್ರಾಹಕ|ഉപഭോക്താ/.test(ql)) {
+    }
+    // 9. Customers
+    else if (/customer|client|buyer|வாடிக்கையாளர்|கஸ்டமர்|ग्राहक|కస్టమర్|ಗ್ರಾಹಕ|ഉപഭോക്താ/.test(ql)) {
       reply = b.customers.length
         ? `${t('customers')} (${b.customers.length}):\n` + b.customers.slice(0, 6).map(c => `• ${c.name}: ${fmtMoney(c.totalPurchases)} | ${L.out}: ${fmtMoney(c.outstanding)}`).join('\n')
         : L.noCust;
-    } else {
-      reply = `${b.name} — ${L.report}:\n• ${L.today}: ${fmtMoney(m.todaySales)}\n• ${L.total}: ${fmtMoney(m.totalSales)} (${m.totalOrders} ${L.orders})\n• ${L.cash}: ${fmtMoney(m.collectedCash)}\n• ${L.exp}: ${fmtMoney(m.totalExpenses)}\n• ${L.profit}: ${fmtMoney(m.netProfit)}\n• ${L.out}: ${fmtMoney(m.customerOutstanding)}\n• ${L.low}: ${m.lowStockItems.length}`;
+    }
+    // 10. General Business Suggestions / Any Open Question (acts as full data-aware advisor)
+    else {
+      const tips = [];
+      if (m.lowStockItems.length > 0) {
+        tips.push(`• Stock Action: Restock ${m.lowStockItems.slice(0,3).map(p => p.name).join(', ')} immediately so you don't miss orders.`);
+      } else {
+        tips.push(`• Catalog Action: Your ${b.products.length} product(s) are well-stocked. Feature best-sellers in Quick POS.`);
+      }
+      if (m.customerOutstanding > 0) {
+        const pend = b.customers.filter(c => Number(c.outstanding) > 0).slice(0, 3).map(c => `${c.name} (${fmtMoney(c.outstanding)})`).join(', ');
+        tips.push(`• Cash Flow Action: Collect ${fmtMoney(m.customerOutstanding)} pending from ${pend} using WhatsApp reminders.`);
+      } else {
+        tips.push(`• Growth Action: Send WhatsApp combo offers to your ${b.customers.length} customer(s) to boost repeat sales.`);
+      }
+      tips.push(`• Profit Check: Collected ${fmtMoney(m.collectedCash)} vs Expenses ${fmtMoney(m.totalExpenses)} = Net Profit ${fmtMoney(m.netProfit)}.`);
+
+      const hdrMap = {
+        en: `AI Advisor (${b.name} • ${b.industry}) — Re: "${query}"`,
+        ta: `AI ஆலோசகர் (${b.name} • ${b.industry}) — "${query}":`,
+        hi: `AI सलाहकार (${b.name} • ${b.industry}) — "${query}":`,
+        te: `AI సలహాదారు (${b.name} • ${b.industry}) — "${query}":`,
+        kn: `AI ಸಲಹೆಗಾರ (${b.name} • ${b.industry}) — "${query}":`,
+        ml: `AI ഉപദേശകൻ (${b.name} • ${b.industry}) — "${query}":`
+      };
+      reply = `${hdrMap[state.lang] || hdrMap.en}\n\n` + tips.join('\n') +
+        `\n\nLive Snapshot: ${L.today}: ${fmtMoney(m.todaySales)} | ${L.total}: ${fmtMoney(m.totalSales)} (${m.totalOrders} ${L.orders})`;
     }
     const box = document.getElementById('aiReplyBox');
     if (box) box.textContent = reply;
@@ -2364,27 +2437,36 @@
   function startSpeechRecognition() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     const box = document.getElementById('voiceResultBox');
+    const inp = document.getElementById('voiceCmdInput');
     if (!SR) {
-      if (box) box.textContent = 'Direct browser mic is not supported in this WebView. Tap the input box above and use your phone keyboard mic 🎙️, then tap Run!';
-      const inp = document.getElementById('voiceCmdInput');
-      if (inp) inp.focus();
-      toast('Use your phone keyboard mic in the box above!', 'warn');
+      if (box) box.textContent = 'In this mobile app, tap the box above and press the Mic icon 🎙️ on your phone keyboard, then tap "Run Command".';
+      if (inp) { inp.focus(); inp.placeholder = 'Press your phone keyboard Mic 🎙️ here...'; }
+      toast('Tap the box above & use your keyboard Mic 🎙️', 'warn');
       return;
     }
     try {
       const rec = new SR();
       const srMap = { en: 'en-IN', ta: 'ta-IN', hi: 'hi-IN', te: 'te-IN', kn: 'kn-IN', ml: 'ml-IN' };
       rec.lang = srMap[state.lang] || 'en-IN';
-      rec.onresult = (e) => handleVoiceCommand(e.results[0][0].transcript);
+      rec.interimResults = true;
+      rec.onresult = (ev) => {
+        const transcript = Array.from(ev.results).map(r => r[0].transcript).join(' ');
+        if (inp) inp.value = transcript;
+        if (ev.results[ev.results.length - 1].isFinal) {
+          handleVoiceCommand(transcript);
+        }
+      };
       rec.onerror = () => {
-        if (box) box.textContent = 'Mic permission blocked or unavailable. Use your phone keyboard mic 🎙️ in the input box above and tap Run!';
-        toast('Mic unavailable—use keyboard mic in box', 'warn');
+        if (box) box.textContent = 'Phone mic blocked in WebView. Tap the box above and press your phone keyboard Mic 🎙️, then tap "Run Command".';
+        if (inp) inp.focus();
+        toast('Use your phone keyboard Mic 🎙️ in the box above', 'warn');
       };
       rec.start();
       if (box) box.textContent = 'Listening... Speak now!';
       toast('Listening...');
     } catch (err) {
-      toast('Use your phone keyboard mic in the box above!', 'warn');
+      if (box) box.textContent = 'Tap the box above and use your phone keyboard Mic 🎙️, then tap "Run Command".';
+      if (inp) inp.focus();
     }
   }
 
@@ -2419,20 +2501,22 @@
     const supportEmail = 'shvmss161@gmail.com';
     openModal(`
       <h2 class="text-lg font-bold mb-1">Support &amp; Feedback</h2>
-      <p class="text-xs text-slate-500 mb-3">Facing an issue or have a suggestion? Send a message directly to <strong>${supportEmail}</strong>.</p>
+      <p class="text-xs text-slate-500 mb-3">Facing an issue or have a question? Send a message directly to <strong>${supportEmail}</strong>.</p>
       <form id="supportForm" class="space-y-3 text-sm">
         <select name="type" class="w-full border rounded-xl px-3 py-2 input-field">
           <option value="Problem / Bug">Report a Problem</option>
           <option value="Suggestion / Feature Request">Share a Suggestion</option>
+          <option value="Question / Help">Ask a Question</option>
           <option value="Subscription / Billing Help">Subscription / Billing Help</option>
         </select>
         <input name="phone" placeholder="Your Name / Phone (Optional)" class="w-full border rounded-xl px-3 py-2 input-field" />
-        <textarea name="message" rows="3" required placeholder="Describe your problem or suggestion..." class="w-full border rounded-xl px-3 py-2 input-field"></textarea>
+        <textarea name="message" rows="3" required placeholder="Describe your problem, question, or suggestion..." class="w-full border rounded-xl px-3 py-2 input-field"></textarea>
+        <div id="supportReplyArea" class="hidden p-3 rounded-xl bg-teal-50 border border-teal-200 text-xs text-teal-900 space-y-2"></div>
         <div class="flex flex-wrap justify-between items-center gap-2 pt-1">
           <button type="button" id="copySupportEmailBtn" class="px-3 py-2 border rounded-xl text-xs font-semibold">Copy: ${supportEmail}</button>
           <div class="flex gap-2">
             <button type="button" id="cancelModalBtn" class="px-3 py-2 border rounded-xl text-xs">${t('cancel')}</button>
-            <button type="submit" class="px-4 py-2 bg-teal-600 text-white rounded-xl text-xs font-semibold">Send Email</button>
+            <button type="submit" class="px-4 py-2 bg-teal-600 text-white rounded-xl text-xs font-semibold">Submit &amp; Email</button>
           </div>
         </div>
       </form>
@@ -2449,12 +2533,38 @@
     document.getElementById('supportForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
-      const subj = `DO EASY — ${fd.get('type')}`;
-      const body = `From: ${fd.get('phone') || 'DO EASY User'}\n\n${fd.get('message')}`;
+      const qType = String(fd.get('type') || '');
+      const msg = String(fd.get('message') || '').trim();
+      const phone = String(fd.get('phone') || 'DO EASY User').trim();
+      state.supportTickets = state.supportTickets || [];
+      state.supportTickets.unshift({ id: 'sup_' + Date.now(), date: todayISO(), type: qType, phone, message: msg });
+      saveState();
+
+      const subj = `DO EASY — ${qType}`;
+      const body = `From: ${phone}\n\n${msg}`;
       const mailUrl = `mailto:${supportEmail}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body)}`;
+
+      const replyEl = document.getElementById('supportReplyArea');
+      replyEl.classList.remove('hidden');
+      replyEl.innerHTML = `
+        <div class="font-semibold">Message saved!</div>
+        <div>If your email app didn't open automatically, tap below to send directly to <strong>${supportEmail}</strong>:</div>
+        <div class="flex flex-wrap gap-2 pt-1">
+          <a href="${mailUrl}" class="px-3 py-1.5 bg-teal-600 text-white rounded-lg font-semibold">Open Email App</a>
+          <button type="button" id="copyTicketBtn" class="px-3 py-1.5 bg-white border border-teal-300 rounded-lg font-semibold">Copy Message</button>
+        </div>
+      `;
+      document.getElementById('copyTicketBtn').addEventListener('click', () => {
+        const fullTxt = `To: ${supportEmail}\nSubject: ${subj}\n\n${body}`;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(fullTxt).then(() => toast('Support message copied!')).catch(() => {});
+        } else {
+          const ta = document.createElement('textarea'); ta.value = fullTxt; document.body.appendChild(ta); ta.select();
+          document.execCommand('copy'); ta.remove(); toast('Support message copied!');
+        }
+      });
       try { window.location.href = mailUrl; } catch (err) {}
-      closeModal();
-      toast(`Opening email app to ${supportEmail}...`);
+      toast('Support message ready!');
     });
   }
 
