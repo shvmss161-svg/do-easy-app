@@ -1485,14 +1485,14 @@
                 <tr>
                   <td class="px-4 py-3 font-medium">${emp.name}<div class="text-xs text-slate-400">${emp.phone}</div></td>
                   <td class="px-4 py-3">${emp.role}</td>
-                  <td class="px-4 py-3 text-right">${fmtMoney(emp.salary)}</td>
+                  <td class="px-4 py-3 text-right font-medium">${fmtMoney(emp.salary)} <span class="text-[11px] text-slate-500">/ ${emp.salaryType || "Monthly"}</span></td>
                   <td class="px-4 py-3 text-right">${fmtMoney(emp.advance)}</td>
                   <td class="px-4 py-3">
                     <select data-att-emp="${emp.id}" class="text-xs border border-slate-300 rounded-lg px-2 py-1 input-field">
                       ${['present','absent','half_day','leave'].map(a => `<option value="${a}" ${emp.attendance === a ? 'selected' : ''}>${a}</option>`).join('')}
                     </select>
                   </td>
-                  <td class="px-4 py-3 text-right"><button data-del-emp="${emp.id}" class="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 text-xs">Delete</button></td>
+                  <td class="px-4 py-3 text-right space-x-1 whitespace-nowrap"><button data-adv-emp="${emp.id}" class="px-2 py-1 rounded-lg bg-amber-50 text-amber-800 text-xs font-semibold">+ Adv</button><button data-pay-emp="${emp.id}" class="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-semibold">Pay</button><button data-del-emp="${emp.id}" class="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 text-xs">Delete</button></td>
                 </tr>
               `).join('')}
             </tbody>
@@ -1500,6 +1500,50 @@
         </div>
       `;
       document.getElementById('addStaffBtn').addEventListener('click', openAddStaffModal);
+      container.querySelectorAll('[data-adv-emp]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const emp = b.employees.find(x => x.id === btn.getAttribute('data-adv-emp'));
+          if (!emp) return;
+          openModal(`
+            <h2 class="text-lg font-bold mb-2">Give Salary Advance — ${emp.name}</h2>
+            <p class="text-xs text-slate-500 mb-3">Current Advance Balance: <strong>${fmtMoney(emp.advance || 0)}</strong></p>
+            <form id="staffAdvForm" class="space-y-3 text-sm">
+              <input name="amount" type="number" min="1" step="any" required placeholder="Advance Amount" class="w-full border rounded-xl px-3 py-2 input-field" />
+              <select name="method" class="w-full border rounded-xl px-3 py-2 input-field">
+                <option value="cash">Cash</option><option value="upi">UPI</option><option value="bank">Bank</option>
+              </select>
+              <div class="flex justify-end gap-2">
+                <button type="button" id="cancelModalBtn" class="px-4 py-2 border rounded-xl">${t('cancel')}</button>
+                <button type="submit" class="px-4 py-2 bg-amber-600 text-white rounded-xl font-semibold">Record Advance</button>
+              </div>
+            </form>
+          `);
+          document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
+          document.getElementById('staffAdvForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const amt = Number(fd.get('amount') || 0);
+            const method = fd.get('method') || 'cash';
+            emp.advance = Number(emp.advance || 0) + amt;
+            b.expenses.unshift({ id: 'e_' + Date.now(), date: todayISO(), category: 'Salary Advance', title: `Advance - ${emp.name}`, amount: amt, method });
+            b.transactions.unshift({ id: 'tx_' + Date.now(), date: todayISO(), type: 'expense', method, amount: amt, description: `Salary advance to ${emp.name}` });
+            saveState(); closeModal(); renderAll(); toast(`Recorded ${fmtMoney(amt)} advance for ${emp.name}`);
+          });
+        });
+      });
+
+      container.querySelectorAll('[data-pay-emp]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const emp = b.employees.find(x => x.id === btn.getAttribute('data-pay-emp'));
+          if (!emp) return;
+          const adv = Number(emp.advance || 0);
+          const netPay = Math.max(0, Number(emp.salary || 0) - adv);
+          b.expenses.unshift({ id: 'e_' + Date.now(), date: todayISO(), category: 'Salary', title: `${emp.salaryType || 'Monthly'} Salary - ${emp.name}${adv > 0 ? ' (after advance)' : ''}`, amount: netPay, method: 'cash' });
+          b.transactions.unshift({ id: 'tx_' + Date.now(), date: todayISO(), type: 'expense', method: 'cash', amount: netPay, description: `Net salary paid to ${emp.name}` });
+          emp.advance = Math.max(0, adv - Number(emp.salary || 0));
+          saveState(); renderAll(); toast(`Paid ${fmtMoney(netPay)} net salary to ${emp.name}`);
+        });
+      });
       container.querySelectorAll('[data-del-emp]').forEach(btn => {
         btn.addEventListener('click', () => {
           b.employees = b.employees.filter(x => x.id !== btn.getAttribute('data-del-emp'));
@@ -2182,9 +2226,14 @@
       <form id="staffForm" class="space-y-3 text-sm">
         <input name="name" required placeholder="Employee Name" class="w-full border rounded-xl px-3 py-2 input-field" />
         <input name="phone" placeholder="Phone" class="w-full border rounded-xl px-3 py-2 input-field" />
+        <input name="role" value="Staff" placeholder="Role (e.g. Helper, Cashier, Driver)" class="w-full border rounded-xl px-3 py-2 input-field" />
         <div class="grid grid-cols-2 gap-2">
-          <input name="role" value="Staff" placeholder="Role" class="border rounded-xl px-3 py-2 input-field" />
-          <input name="salary" type="number" required placeholder="Monthly Salary" class="border rounded-xl px-3 py-2 input-field" />
+          <select name="salaryType" class="border rounded-xl px-3 py-2 input-field">
+            <option value="Monthly">Monthly Salary</option>
+            <option value="Weekly">Weekly Salary</option>
+            <option value="Daily">Daily Wage</option>
+          </select>
+          <input name="salary" type="number" min="0" step="any" required placeholder="Salary Amount" class="border rounded-xl px-3 py-2 input-field" />
         </div>
         <div class="flex justify-end gap-2"><button type="button" id="cancelModalBtn" class="px-4 py-2 border rounded-xl">${t('cancel')}</button><button type="submit" class="px-4 py-2 bg-teal-600 text-white rounded-xl font-semibold">${t('save')}</button></div>
       </form>
@@ -2193,7 +2242,16 @@
     document.getElementById('staffForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
-      biz().employees.unshift({ id: 'emp_' + Date.now(), name: fd.get('name'), phone: fd.get('phone'), role: fd.get('role'), salary: Number(fd.get('salary')), advance: 0, attendance: 'present' });
+      biz().employees.unshift({
+        id: 'emp_' + Date.now(),
+        name: fd.get('name'),
+        phone: fd.get('phone'),
+        role: fd.get('role'),
+        salaryType: fd.get('salaryType') || 'Monthly',
+        salary: Number(fd.get('salary')),
+        advance: 0,
+        attendance: 'present'
+      });
       saveState(); closeModal(); renderAll(); toast('Employee added');
     });
   }
