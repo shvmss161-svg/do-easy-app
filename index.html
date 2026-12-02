@@ -1561,20 +1561,25 @@
             <h3 class="font-semibold mb-2">Voice Data Entry (Tamil & English)</h3>
             <p class="text-xs text-slate-500 mb-3">Try saying or clicking a command below. Financial entries require confirmation.</p>
             <div class="flex gap-2 mb-3">
-              <button id="voiceMicBtn" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold flex items-center gap-2">
+              <button id="voiceMicBtn" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold flex items-center gap-2 shrink-0">
                 <i data-lucide="mic" class="w-4 h-4"></i> ${t('voiceBtn')}
               </button>
+              <input id="voiceCmdInput" type="text" placeholder="Or type / use keyboard mic..." class="flex-1 border border-slate-300 rounded-xl px-3 py-2 text-xs input-field" />
+              <button id="voiceRunBtn" class="px-3 py-2 bg-slate-800 text-white rounded-xl text-xs font-semibold shrink-0">Run</button>
             </div>
             <div class="space-y-1.5 mb-3">
               <button data-voice-sim="Add 5000 rupees as an expense" class="block w-full text-left px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs">"Add 5000 rupees as an expense"</button>
               <button data-voice-sim="Add a new customer named Ravi" class="block w-full text-left px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs">"Add a new customer named Ravi"</button>
               <button data-voice-sim="Show today's sales" class="block w-full text-left px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs">"Show today's sales"</button>
             </div>
-            <div id="voiceResultBox" class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-sm input-field">Ready for voice command...</div>
+            <div id="voiceResultBox" class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-sm input-field">Tap Voice Input (or use your phone keyboard mic) and tap Run.</div>
           </div>
         </div>
       `;
       document.getElementById('aiSendBtn').addEventListener('click', () => runAiQuery(document.getElementById('aiPromptInput').value));
+      document.getElementById('aiPromptInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') runAiQuery(e.target.value); });
+      document.getElementById('voiceRunBtn').addEventListener('click', () => handleVoiceCommand(document.getElementById('voiceCmdInput').value));
+      document.getElementById('voiceCmdInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') handleVoiceCommand(e.target.value); });
       container.querySelectorAll('[data-ai-q]').forEach(btn => btn.addEventListener('click', () => runAiQuery(btn.getAttribute('data-ai-q'))));
       container.querySelectorAll('[data-voice-sim]').forEach(btn => btn.addEventListener('click', () => handleVoiceCommand(btn.getAttribute('data-voice-sim'))));
       document.getElementById('voiceMicBtn').addEventListener('click', startSpeechRecognition);
@@ -2282,36 +2287,58 @@
     }
   }
 
+  const AI_LABELS = {
+    en: { report: 'Live Business Report', today: "Today's Sales", total: 'Total Sales', orders: 'orders', cash: 'Collected Cash', exp: 'Total Expenses', profit: 'Net Profit', out: 'Customer Outstanding', low: 'Low Stock Items', allOk: 'All products are well stocked.', noPend: 'No pending customer payments!', noExp: 'No expenses recorded yet.', noCust: 'No customers added yet.' },
+    ta: { report: 'நேரடி வணிக அறிக்கை', today: 'இன்றைய விற்பனை', total: 'மொத்த விற்பனை', orders: 'ஆர்டர்கள்', cash: 'வசூல்', exp: 'மொத்த செலவு', profit: 'நிகர லாபம்', out: 'கஸ்டமர் நிலுவை', low: 'குறைந்த ஸ்டாக்', allOk: 'அனைத்து பொருட்களும் போதுமான அளவில் உள்ளன.', noPend: 'நிலுவைத் தொகை எதுவும் இல்லை!', noExp: 'செலவுகள் எதுவும் இல்லை.', noCust: 'வாடிக்கையாளர்கள் இன்னும் சேர்க்கப்படவில்லை.' },
+    hi: { report: 'लाइव बिज़नेस रिपोर्ट', today: 'आज की बिक्री', total: 'कुल बिक्री', orders: 'ऑर्डर', cash: 'प्राप्त नकद', exp: 'कुल खर्च', profit: 'शुद्ध लाभ', out: 'ग्राहक बकाया', low: 'कम स्टॉक आइटम', allOk: 'सभी उत्पाद पर्याप्त स्टॉक में हैं।', noPend: 'कोई बकाया भुगतान नहीं है!', noExp: 'कोई खर्च दर्ज नहीं है।', noCust: 'अभी तक कोई ग्राहक नहीं जोड़ा गया।' },
+    te: { report: 'లైవ్ బిజినెస్ రిపోర్ట్', today: 'నేటి అమ్మకాలు', total: 'మొత్తం అమ్మకాలు', orders: 'ఆర్డర్లు', cash: 'వసూలైన నగదు', exp: 'మొత్తం ఖర్చులు', profit: 'నికర లాభం', out: 'కస్టమర్ బాకీ', low: 'తక్కువ స్టాక్', allOk: 'అన్ని ఉత్పత్తులు సరిపడా స్టాక్‌లో ఉన్నాయి.', noPend: 'బాకీ చెల్లింపులు లేవు!', noExp: 'ఖర్చులు ఇంకా నమోదు కాలేదు.', noCust: 'కస్టమర్లు ఇంకా జోడించబడలేదు.' },
+    kn: { report: 'ಲೈವ್ ಬಿಸಿನೆಸ್ ವರದಿ', today: 'ಇಂದಿನ ಮಾರಾಟ', total: 'ಒಟ್ಟು ಮಾರಾಟ', orders: 'ಆರ್ಡರ್‌ಗಳು', cash: 'ಸಂಗ್ರಹಿಸಿದ ಹಣ', exp: 'ಒಟ್ಟು ವೆಚ್ಚ', profit: 'ನಿವ್ವಳ ಲಾಭ', out: 'ಗ್ರಾಹಕ ಬಾಕಿ', low: 'ಕಡಿಮೆ ದಾಸ್ತಾನು', allOk: 'ಎಲ್ಲಾ ಉತ್ಪನ್ನಗಳು ಸಾಕಷ್ಟು ದಾಸ್ತಾನಿನಲ್ಲಿವೆ.', noPend: 'ಯಾವುದೇ ಬಾಕಿ ಪಾವತಿಗಳಿಲ್ಲ!', noExp: 'ವೆಚ್ಚಗಳು ಇನ್ನೂ ದಾಖಲಾಗಿಲ್ಲ.', noCust: 'ಗ್ರಾಹಕರನ್ನು ಇನ್ನೂ ಸೇರಿಸಲಾಗಿಲ್ಲ.' },
+    ml: { report: 'ലൈവ് ബിസിനസ് റിപ്പോർട്ട്', today: 'ഇന്നത്തെ വിൽപ്പന', total: 'ആകെ വിൽപ്പന', orders: 'ഓർഡറുകൾ', cash: 'ലഭിച്ച തുക', exp: 'ആകെ ചെലവ്', profit: 'അറ്റാദായം', out: 'ഉപഭോക്തൃ കുടിശ്ശിക', low: 'കുറഞ്ഞ സ്റ്റോക്ക്', allOk: 'എല്ലാ ഉൽപ്പന്നങ്ങൾക്കും മതിയായ സ്റ്റോക്ക് ഉണ്ട്.', noPend: 'കുടിശ്ശിക പേയ്‌മെന്റുകളൊന്നുമില്ല!', noExp: 'ചെലവുകൾ ഇതുവരെ രേഖപ്പെടുത്തിയിട്ടില്ല.', noCust: 'ഉപഭോക്താക്കളെ ഇതുവരെ ചേർത്തിട്ടില്ല.' }
+  };
+
   function runAiQuery(query) {
-    if (!query || !query.trim()) return;
+    if (!query || !query.trim()) { toast('Type a question for AI first', 'warn'); return; }
     const b = biz(); const m = computeMetrics(b);
+    const L = AI_LABELS[state.lang] || AI_LABELS.en;
     const ql = query.toLowerCase();
     let reply = '';
-    if (ql.includes('stock') || ql.includes('இருப்பு')) {
+    if (/stock|inventory|இருப்பு|ஸ்டாக்|स्टॉक|స్టాక్|ದಾಸ್ತಾನು|സ്റ്റോക്ക്/.test(ql)) {
       reply = m.lowStockItems.length
-        ? `Low Stock Alert (${m.lowStockItems.length} items):\n` + m.lowStockItems.map(p => `• ${p.name}: ${p.stock} ${p.unit} left (Min: ${p.minStock})`).join('\n')
-        : 'All products are above minimum stock levels.';
-    } else if (ql.includes('pending') || ql.includes('payment') || ql.includes('நிலுவை')) {
-      const pend = b.customers.filter(c => c.outstanding > 0);
+        ? `${L.low} (${m.lowStockItems.length}):\n` + m.lowStockItems.map(p => `• ${p.name}: ${p.stock} ${p.unit} (Min: ${p.minStock})`).join('\n')
+        : `${L.allOk} (${b.products.length} products, ${m.totalStock} units)`;
+    } else if (/pending|payment|outstanding|நிலுவை|பாக்கி|बकाया|बाकी|బాకీ|ಬಾಕಿ|കുടിശ്ശിക/.test(ql)) {
+      const pend = b.customers.filter(c => Number(c.outstanding) > 0);
       reply = pend.length
-        ? `Total Customer Outstanding: ${fmtMoney(m.customerOutstanding)}\n` + pend.map(c => `• ${c.name}: ${fmtMoney(c.outstanding)}`).join('\n')
-        : 'No pending customer payments.';
+        ? `${L.out}: ${fmtMoney(m.customerOutstanding)}\n` + pend.map(c => `• ${c.name}: ${fmtMoney(c.outstanding)}`).join('\n')
+        : L.noPend;
+    } else if (/expense|செலவு|खर्च|ఖర్చు|ವೆಚ್ಚ|ചെലവ്/.test(ql)) {
+      reply = b.expenses.length
+        ? `${L.exp}: ${fmtMoney(m.totalExpenses)}\n` + b.expenses.slice(0, 5).map(ex => `• ${ex.title} (${ex.category}): ${fmtMoney(ex.amount)}`).join('\n')
+        : L.noExp;
+    } else if (/customer|வாடிக்கையாளர்|கஸ்டமர்|ग्राहक|కస్టమర్|ಗ್ರಾಹಕ|ഉപഭോക്താ/.test(ql)) {
+      reply = b.customers.length
+        ? `${t('customers')} (${b.customers.length}):\n` + b.customers.slice(0, 6).map(c => `• ${c.name}: ${fmtMoney(c.totalPurchases)} | ${L.out}: ${fmtMoney(c.outstanding)}`).join('\n')
+        : L.noCust;
     } else {
-      reply = state.lang === 'ta'
-        ? `${b.name} நேரடி அறிக்கை:\n• இன்றைய விற்பனை: ${fmtMoney(m.todaySales)}\n• மொத்த விற்பனை: ${fmtMoney(m.totalSales)}\n• வசூல்: ${fmtMoney(m.collectedCash)}\n• நிகர லாபம்: ${fmtMoney(m.netProfit)}\n• நிலுவை: ${fmtMoney(m.customerOutstanding)}`
-        : `${b.name} Live Snapshot:\n• Today's Sales: ${fmtMoney(m.todaySales)}\n• Total Sales: ${fmtMoney(m.totalSales)}\n• Collected Cash: ${fmtMoney(m.collectedCash)}\n• Net Profit: ${fmtMoney(m.netProfit)}\n• Customer Outstanding: ${fmtMoney(m.customerOutstanding)}`;
+      reply = `${b.name} — ${L.report}:\n• ${L.today}: ${fmtMoney(m.todaySales)}\n• ${L.total}: ${fmtMoney(m.totalSales)} (${m.totalOrders} ${L.orders})\n• ${L.cash}: ${fmtMoney(m.collectedCash)}\n• ${L.exp}: ${fmtMoney(m.totalExpenses)}\n• ${L.profit}: ${fmtMoney(m.netProfit)}\n• ${L.out}: ${fmtMoney(m.customerOutstanding)}\n• ${L.low}: ${m.lowStockItems.length}`;
     }
     const box = document.getElementById('aiReplyBox');
     if (box) box.textContent = reply;
+    const inp = document.getElementById('aiPromptInput');
+    if (inp) inp.value = '';
   }
 
   function handleVoiceCommand(cmd) {
+    if (!cmd || !cmd.trim()) { toast('Speak or type a command first', 'warn'); return; }
     const b = biz(); const m = computeMetrics(b);
+    const L = AI_LABELS[state.lang] || AI_LABELS.en;
     const box = document.getElementById('voiceResultBox');
+    const cmdInp = document.getElementById('voiceCmdInput');
+    if (cmdInp) cmdInp.value = cmd;
     const cl = cmd.toLowerCase();
-    const expMatch = cl.match(/(\d+)/);
-    if (cl.includes('expense') && expMatch) {
-      const amt = Number(expMatch[1]);
+    const numMatch = cl.match(/(\d+(?:\.\d+)?)/);
+    if (/expense|செலவு|खर्च|ఖర్చు|ವೆಚ್ಚ|ചെലവ്/.test(cl) && numMatch) {
+      const amt = Number(numMatch[1]);
       box.innerHTML = `<div class="mb-2">Confirm adding expense of <strong>${fmtMoney(amt)}</strong>?</div>
         <button id="confirmVoiceExp" class="px-3 py-1.5 bg-teal-600 text-white rounded-lg text-xs font-semibold mr-2">Confirm & Save</button>`;
       document.getElementById('confirmVoiceExp').addEventListener('click', () => {
@@ -2323,21 +2350,42 @@
       const name = cmd.split(/named/i)[1].trim();
       b.customers.unshift({ id: 'c_' + Date.now(), name, phone: '', whatsapp: '', type: 'retail', address: '', totalPurchases: 0, outstanding: 0 });
       saveState(); box.textContent = `Added customer "${name}".`; toast(`Customer ${name} added`);
-    } else if (cl.includes('sales')) {
-      box.textContent = `Today's Sales for ${b.name}: ${fmtMoney(m.todaySales)} (Total: ${fmtMoney(m.totalSales)})`;
+    } else if (/sales|விற்பனை|बिक्री|అమ్మకాలు|ಮಾರಾಟ|വിൽപ്പന/.test(cl)) {
+      box.textContent = `${L.today}: ${fmtMoney(m.todaySales)} (${L.total}: ${fmtMoney(m.totalSales)})`;
+    } else if (/pending|நிலுவை|பாக்கி|बकाया|बाकी|బాకీ|ಬಾಕಿ|കുടിശ്ശിക/.test(cl)) {
+      box.textContent = `${L.out}: ${fmtMoney(m.customerOutstanding)}`;
+    } else if (/stock|இருப்பு|ஸ்டாக்|स्टॉक|స్టాక్|ದಾಸ್ತಾನು|സ്റ്റോക്ക്/.test(cl)) {
+      box.textContent = `${L.low}: ${m.lowStockItems.length} (${m.lowStockItems.map(p => p.name + ': ' + p.stock + ' ' + p.unit).join(', ') || L.allOk})`;
     } else {
-      box.textContent = `Heard: "${cmd}". Try "Show today's sales" or "Add 5000 rupees as an expense".`;
+      box.textContent = `Command: "${cmd}". Try "Add 5000 rupees as an expense", "Add a new customer named Ravi", "Show today's sales", or "Show pending payments".`;
     }
   }
 
   function startSpeechRecognition() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { toast('Speech recognition not supported in this browser; use quick commands below.', 'warn'); return; }
-    const rec = new SR();
-    const srMap = { en: 'en-IN', ta: 'ta-IN', hi: 'hi-IN', te: 'te-IN', kn: 'kn-IN', ml: 'ml-IN' }; rec.lang = srMap[state.lang] || 'en-IN';
-    rec.onresult = (e) => handleVoiceCommand(e.results[0][0].transcript);
-    rec.start();
-    toast('Listening...');
+    const box = document.getElementById('voiceResultBox');
+    if (!SR) {
+      if (box) box.textContent = 'Direct browser mic is not supported in this WebView. Tap the input box above and use your phone keyboard mic 🎙️, then tap Run!';
+      const inp = document.getElementById('voiceCmdInput');
+      if (inp) inp.focus();
+      toast('Use your phone keyboard mic in the box above!', 'warn');
+      return;
+    }
+    try {
+      const rec = new SR();
+      const srMap = { en: 'en-IN', ta: 'ta-IN', hi: 'hi-IN', te: 'te-IN', kn: 'kn-IN', ml: 'ml-IN' };
+      rec.lang = srMap[state.lang] || 'en-IN';
+      rec.onresult = (e) => handleVoiceCommand(e.results[0][0].transcript);
+      rec.onerror = () => {
+        if (box) box.textContent = 'Mic permission blocked or unavailable. Use your phone keyboard mic 🎙️ in the input box above and tap Run!';
+        toast('Mic unavailable—use keyboard mic in box', 'warn');
+      };
+      rec.start();
+      if (box) box.textContent = 'Listening... Speak now!';
+      toast('Listening...');
+    } catch (err) {
+      toast('Use your phone keyboard mic in the box above!', 'warn');
+    }
   }
 
   function downloadCSV(filename, rows) {
