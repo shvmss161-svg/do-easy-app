@@ -42,6 +42,7 @@
       #printableReceipt.print-a4 { width: 100% !important; max-width: 100% !important; padding: 16px !important; }
       #printableReceipt.print-80mm { width: 80mm !important; max-width: 80mm !important; padding: 4mm !important; font-size: 11px !important; }
       #printableReceipt.print-58mm { width: 58mm !important; max-width: 58mm !important; padding: 2mm !important; font-size: 10px !important; }
+      #printableReceipt.print-custom { width: var(--print-w, 80mm) !important; max-width: var(--print-w, 80mm) !important; padding: var(--print-pad, 3mm) !important; font-size: var(--print-fs, 11px) !important; }
     }
   </style>
 </head>
@@ -2500,7 +2501,32 @@
           </div>
         ` : ''}
       </div>
-      <div class="no-print flex flex-wrap justify-end gap-2 mt-4">
+      <div class="no-print mt-4 p-3 rounded-xl bg-slate-50 border border-slate-200 input-field">
+        <div class="text-[11px] font-semibold text-slate-600 mb-2 muted-text">Printer Paper Size &amp; Font Adjustment</div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+          <select id="printPresetSelect" class="border rounded-lg px-2 py-1.5 input-field">
+            <option value="210|13|A4">A4 (210mm)</option>
+            <option value="148|12|A5">A5 (148mm)</option>
+            <option value="216|13|Letter">Letter (216mm)</option>
+            <option value="110|12|110mm">110mm Thermal</option>
+            <option value="80|11|80mm">80mm Thermal</option>
+            <option value="76|11|76mm">76mm POS</option>
+            <option value="58|10|58mm">58mm Mini</option>
+            <option value="48|9|48mm">48mm Compact</option>
+            <option value="custom">Custom (mm)</option>
+          </select>
+          <div class="flex items-center gap-1">
+            <span class="text-[10px] text-slate-500">W(mm):</span>
+            <input id="printWidthInput" type="number" min="40" max="250" value="${(state.printConfig && state.printConfig.widthMm) || 80}" class="w-full border rounded-lg px-2 py-1.5 input-field" />
+          </div>
+          <div class="flex items-center gap-1">
+            <span class="text-[10px] text-slate-500">Font(px):</span>
+            <input id="printFontInput" type="number" min="8" max="18" value="${(state.printConfig && state.printConfig.fontPx) || 11}" class="w-full border rounded-lg px-2 py-1.5 input-field" />
+          </div>
+          <button id="printCustomBtn" type="button" class="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg font-semibold">Print Selected</button>
+        </div>
+      </div>
+      <div class="no-print flex flex-wrap justify-end gap-2 mt-3">
         <button id="printA4Btn" class="px-3 py-2 bg-slate-800 text-white rounded-xl text-xs font-semibold">Print A4 / PDF</button>
         <button id="print80Btn" class="px-3 py-2 bg-teal-700 text-white rounded-xl text-xs font-semibold">80mm Thermal</button>
         <button id="print58Btn" class="px-3 py-2 bg-indigo-700 text-white rounded-xl text-xs font-semibold">58mm Mini</button>
@@ -2510,9 +2536,38 @@
       </div>
     `);
     document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
+    const applyCustomPrint = (wMm, fPx, shouldPrint) => {
+      const el = document.getElementById('printableReceipt');
+      const w = Math.max(40, Math.min(250, Number(wMm) || 80));
+      const fs = Math.max(8, Math.min(18, Number(fPx) || 11));
+      const pad = w >= 140 ? '8mm' : w >= 75 ? '4mm' : '2mm';
+      el.classList.remove('print-a4', 'print-80mm', 'print-58mm', 'print-custom');
+      el.classList.add('print-custom');
+      el.style.setProperty('--print-w', w + 'mm');
+      el.style.setProperty('--print-fs', fs + 'px');
+      el.style.setProperty('--print-pad', pad);
+      state.printConfig = { widthMm: w, fontPx: fs };
+      saveState();
+      if (shouldPrint) window.print();
+    };
+    const presetSel = document.getElementById('printPresetSelect');
+    const wInp = document.getElementById('printWidthInput');
+    const fInp = document.getElementById('printFontInput');
+    if (state.printConfig) {
+      const matchOpt = Array.from(presetSel.options).find(op => op.value.startsWith(state.printConfig.widthMm + '|'));
+      presetSel.value = matchOpt ? matchOpt.value : 'custom';
+    }
+    presetSel.addEventListener('change', () => {
+      if (presetSel.value !== 'custom') {
+        const parts = presetSel.value.split('|');
+        wInp.value = parts[0];
+        fInp.value = parts[1];
+      }
+    });
+    document.getElementById('printCustomBtn').addEventListener('click', () => applyCustomPrint(wInp.value, fInp.value, true));
     const printWithMode = (modeClass) => {
       const el = document.getElementById('printableReceipt');
-      el.classList.remove('print-a4', 'print-80mm', 'print-58mm');
+      el.classList.remove('print-a4', 'print-80mm', 'print-58mm', 'print-custom');
       el.classList.add(modeClass);
       window.print();
     };
