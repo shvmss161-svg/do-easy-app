@@ -55,6 +55,7 @@
           <i data-lucide="menu" class="w-5 h-5"></i>
         </button>
         <span class="font-bold text-teal-700 text-lg">DO EASY</span>
+        <button id="mobileBackBtn" class="hidden px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">← Back</button>
       </div>
       <div class="flex items-center gap-2">
         <button id="logoutMobileBtn" class="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold">Log Out</button>
@@ -143,7 +144,7 @@
   const SUPABASE_URL = 'https://aqqliuvaahocdazzrweo.supabase.co';
   const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFxcWxpdXZhYWhvY2Rhenpyd2VvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ5MDQ0ODUsImV4cCI6MjExMDQ4MDQ4NX0.eQYfi60cLKGh6Ky-Yh4WIa0LTw01QuVu6DK1EsieKnc';
   const sbClient = (window.supabase && SUPABASE_ANON_KEY && !SUPABASE_ANON_KEY.startsWith('PASTE_'))
-    ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+    ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'do_easy_sb_auth' } })
     : null;
 
   const I18N = {
@@ -584,7 +585,7 @@
 
   function buildWhatsAppBillUrl(b, o, overrideNum) {
     const cust = (b.customers || []).find(c => c.name === o.customerName || c.id === o.customerId);
-    const waNum = overrideNum ? normalizeWaPhone(overrideNum) : normalizeWaPhone((cust && (cust.whatsapp || cust.phone)) || '');
+    const waNum = overrideNum !== undefined ? normalizeWaPhone(overrideNum) : normalizeWaPhone(o.customerPhone || (cust && (cust.whatsapp || cust.phone)) || '');
     const itemLines = (o.items && o.items.length)
       ? o.items.map((it, i) => `${i + 1}. ${it.name} x ${it.qty} ${it.unit || 'pcs'} = ${fmtMoney(Number(it.qty || 0) * Number(it.price || 0))}`).join('\n')
       : 'Items as per order';
@@ -611,18 +612,18 @@
     const o = (b.orders || []).find(x => x.id === orderId);
     if (!o) return;
     const cust = (b.customers || []).find(c => c.name === o.customerName || c.id === o.customerId);
-    const savedNum = normalizeWaPhone((cust && (cust.whatsapp || cust.phone)) || '');
+    const savedNum = normalizeWaPhone(o.customerPhone || (cust && (cust.whatsapp || cust.phone)) || '');
     if (savedNum.length >= 10) {
-      window.open(buildWhatsAppBillUrl(b, o, savedNum), '_blank', 'noopener');
+      window.location.href = buildWhatsAppBillUrl(b, o, savedNum);
       return;
     }
     openModal(`
       <h2 class="text-lg font-bold mb-1">Send Bill on WhatsApp</h2>
-      <p class="text-xs text-slate-500 mb-3">Enter customer mobile / WhatsApp number for <strong>${o.orderNumber}</strong> (${fmtMoney(o.total)}).</p>
+      <p class="text-xs text-slate-500 mb-3">Enter customer mobile / WhatsApp number for <strong>${o.orderNumber}</strong> (${fmtMoney(o.total)}), or open WhatsApp directly to pick a contact.</p>
       <form id="waPhonePromptForm" class="space-y-3 text-sm">
         <input name="waPhone" type="tel" required placeholder="10-digit Mobile / WhatsApp No. (e.g. 9876543210)" class="w-full border rounded-xl px-3 py-2 input-field" />
         <div class="flex flex-wrap justify-between items-center gap-2 pt-1">
-          <a target="_blank" rel="noopener noreferrer" href="${buildWhatsAppBillUrl(b, o, '')}" class="text-xs text-slate-500 underline">Pick Contact in WhatsApp</a>
+          <a href="${buildWhatsAppBillUrl(b, o, '')}" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold">Pick Contact in WhatsApp</a>
           <div class="flex gap-2">
             <button type="button" id="cancelModalBtn" class="px-3 py-2 border rounded-xl text-xs">${t('cancel')}</button>
             <button type="submit" class="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-xl text-xs font-semibold">Send on WhatsApp</button>
@@ -636,10 +637,12 @@
       const raw = String(new FormData(e.target).get('waPhone') || '').trim();
       const num = normalizeWaPhone(raw);
       if (num.length < 10) { toast('Enter a valid 10-digit WhatsApp number', 'error'); return; }
-      if (cust && !cust.whatsapp) { cust.whatsapp = num; saveState(); }
+      o.customerPhone = num;
+      if (cust && !cust.whatsapp) cust.whatsapp = num;
+      saveState();
       const url = buildWhatsAppBillUrl(b, o, num);
       closeModal();
-      window.open(url, '_blank', 'noopener');
+      window.location.href = url;
     });
   }
 
@@ -843,6 +846,8 @@
     const deskOut = document.getElementById('logoutDesktopBtn');
     const showLogout = !!state.isSignedIn;
     if (mobOut) mobOut.style.display = showLogout ? '' : 'none';
+    const mobBack = document.getElementById('mobileBackBtn');
+    if (mobBack) mobBack.classList.toggle('hidden', !(state.isSignedIn && b && state.activeTab !== 'dashboard'));
     if (deskOut) deskOut.style.display = showLogout ? '' : 'none';
     const cpEl = document.getElementById('copyrightFooter');
     if (cpEl) cpEl.textContent = state.copyrightOwner ? `© 2026 DO EASY • ${state.copyrightOwner}. All Rights Reserved.` : '© 2026 DO EASY. All Rights Reserved.';
@@ -861,7 +866,11 @@
 
     nav.querySelectorAll('[data-nav]').forEach(btn => {
       btn.addEventListener('click', () => {
-        state.activeTab = btn.getAttribute('data-nav');
+        const nextTab = btn.getAttribute('data-nav');
+        state.activeTab = nextTab;
+        if (nextTab !== 'dashboard' && window.history && window.history.pushState) {
+          try { window.history.pushState({ doEasyTab: nextTab }, ''); } catch (e) {}
+        }
         document.getElementById('sidebar').classList.add('-translate-x-full');
         saveState();
         renderAll();
@@ -1276,10 +1285,11 @@
               <span class="font-semibold">GST Bill (Tax Invoice)</span>
               <input id="posGstToggle" type="checkbox" ${state.posIncludeGst ? 'checked' : ''} class="w-4 h-4 accent-teal-600" />
             </label>
-            <select id="posCustSel" class="w-full border rounded-xl px-3 py-2 text-xs mb-3 input-field">
+            <select id="posCustSel" class="w-full border rounded-xl px-3 py-2 text-xs mb-2 input-field">
               <option value="walkin">Walk-in Customer</option>
               ${b.customers.map(c => `<option value="${c.id}">${c.name}</option>`).join('')}
             </select>
+            <input id="posCustPhone" type="tel" placeholder="Customer Phone / WhatsApp (Optional)" class="w-full border rounded-xl px-3 py-2 text-xs mb-3 input-field" />
             <div id="posBillLines" class="flex-1 space-y-1.5 max-h-56 overflow-y-auto mb-3 text-xs"></div>
             <div class="border-t pt-3 space-y-1 text-xs mb-3">
               <div class="flex justify-between"><span>Subtotal:</span><span id="posSubVal">${fmtMoney(initialBill.sub)}</span></div>
@@ -1359,6 +1369,12 @@
         state.posIncludeGst = e.target.checked;
         updateBillSummary();
       });
+      document.getElementById('posCustSel').addEventListener('change', (e) => {
+        const cid = e.target.value;
+        const cObj = b.customers.find(x => x.id === cid);
+        const phEl = document.getElementById('posCustPhone');
+        if (phEl) phEl.value = cObj ? (cObj.whatsapp || cObj.phone || '') : '';
+      });
       document.getElementById('posSearchClear').addEventListener('click', () => {
         state.posSearch = '';
         searchInp.value = '';
@@ -1380,6 +1396,9 @@
         const custId = document.getElementById('posCustSel').value;
         const cust = custId === 'walkin' ? null : b.customers.find(c => c.id === custId);
         const custName = cust ? cust.name : 'Walk-in Customer';
+        const posPhoneRaw = (document.getElementById('posCustPhone') && document.getElementById('posCustPhone').value) || '';
+        const custPhoneNorm = normalizeWaPhone(posPhoneRaw || (cust && (cust.whatsapp || cust.phone)) || '');
+        if (cust && custPhoneNorm.length >= 10 && !cust.whatsapp) cust.whatsapp = custPhoneNorm;
         const ordNum = 'POS-' + (1000 + b.orders.length + 1);
         bill.items.forEach(it => {
           const pr = b.products.find(x => x.id === it.productId);
@@ -1389,7 +1408,7 @@
             b.stockMovements.unshift({ id: 'sm_' + Date.now() + Math.random(), date: todayISO(), productId: pr.id, productName: pr.name, type: 'sale', qty: it.qty, prev, next: pr.stock, note: ordNum });
           }
         });
-        const newOrder = { id: 'o_' + Date.now(), orderNumber: ordNum, date: todayISO(), customerId: cust ? cust.id : null, customerName: custName, status: 'delivered', isGst: state.posIncludeGst, items: bill.items, subtotal: bill.sub, discount: 0, gst: bill.gst, transport: 0, total: bill.total, paid: bill.total, balance: 0, stockDeducted: true };
+        const newOrder = { id: 'o_' + Date.now(), orderNumber: ordNum, date: todayISO(), customerId: cust ? cust.id : null, customerName: custName, customerPhone: custPhoneNorm, status: 'delivered', isGst: state.posIncludeGst, items: bill.items, subtotal: bill.sub, discount: 0, gst: bill.gst, transport: 0, total: bill.total, paid: bill.total, balance: 0, stockDeducted: true };
         recordBillCreated(b);
         b.orders.unshift(newOrder);
         if (cust) cust.totalPurchases = Number(cust.totalPurchases || 0) + bill.total;
@@ -3053,6 +3072,13 @@
   document.getElementById('globalSearchInput').addEventListener('input', (e) => { state.searchQuery = e.target.value; renderActiveView(); });
   document.getElementById('mobileMenuBtn').addEventListener('click', () => document.getElementById('sidebar').classList.remove('-translate-x-full'));
   document.getElementById('closeSidebarBtn').addEventListener('click', () => document.getElementById('sidebar').classList.add('-translate-x-full'));
+  const mobBackEl = document.getElementById('mobileBackBtn');
+  if (mobBackEl) mobBackEl.addEventListener('click', () => { state.activeTab = 'dashboard'; saveState(); renderAll(); });
+  window.addEventListener('popstate', () => {
+    if (state.isSignedIn && state.activeTab !== 'dashboard') {
+      state.activeTab = 'dashboard'; saveState(); renderAll();
+    }
+  });
 
   function renderAll() { renderShell(); }
   renderAll();
