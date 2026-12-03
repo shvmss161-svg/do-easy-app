@@ -14,6 +14,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Tamil:wght@400;500;600;700&display=swap');
     body { font-family: 'Inter', 'Noto Sans Tamil', sans-serif; }
@@ -138,6 +139,11 @@
   'use strict';
 
   const STORAGE_KEY = 'do_easy_saas_clean_v2';
+  const SUPABASE_URL = 'https://aqqliuvaahocdazzrweo.supabase.co';
+  const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFxcWxpdXZhYWhvY2Rhenpyd2VvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ5MDQ0ODUsImV4cCI6MjExMDQ4MDQ4NX0.eQYfi60cLKGh6Ky-Yh4WIa0LTw01QuVu6DK1EsieKnc';
+  const sbClient = (window.supabase && SUPABASE_ANON_KEY && !SUPABASE_ANON_KEY.startsWith('PASTE_'))
+    ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+    : null;
 
   const I18N = {
     en: {
@@ -458,6 +464,7 @@
     const saved = localStorage.getItem(STORAGE_KEY);
     state = saved ? JSON.parse(saved) : createDefaultState();
     state.activeTab = 'dashboard';
+    state.isSignedIn = false;
     if (typeof state.isSignedIn !== 'boolean') {
       state.isSignedIn = state.loggedOut ? false : !!(state.businesses && state.businesses.length > 0);
     }
@@ -794,6 +801,7 @@
             <button type="button" id="authTabIn" class="flex-1 py-2 rounded-xl ${!isUp ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-700'}">Sign In (Login)</button>
             <button type="button" id="authTabUp" class="flex-1 py-2 rounded-xl ${isUp ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-700'}">Sign Up (New User)</button>
           </div>
+          <div id="authErrBox" class="hidden mb-3 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium"></div>
           <button id="googleLoginBtn" class="w-full py-2.5 px-4 mb-3 border border-slate-300 hover:bg-slate-50 rounded-xl font-semibold text-sm flex items-center justify-center gap-2">
             <span>G</span> <span>Continue with Google</span>
           </button>
@@ -805,71 +813,81 @@
           <form id="emailLoginForm" class="space-y-3 text-sm">
             ${isUp ? '<input name="fullName" type="text" required placeholder="Your Full Name" class="w-full border rounded-xl px-3 py-2 input-field" />' : ''}
             <input name="email" type="text" required placeholder="Email or Phone Number" class="w-full border rounded-xl px-3 py-2 input-field" />
-            <input name="password" type="password" required minlength="4" placeholder="Password" class="w-full border rounded-xl px-3 py-2 input-field" />
-            <button type="submit" class="w-full py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-semibold">${isUp ? 'Sign Up & Continue to Login' : 'Login'}</button>
+            <input name="password" type="password" required minlength="6" placeholder="Password" class="w-full border rounded-xl px-3 py-2 input-field" />
+            <button id="authSubmitBtn" type="submit" class="w-full py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-semibold">${isUp ? 'Sign Up & Verify Email' : 'Login'}</button>
           </form>
         </div>
       `;
+      const showAuthErr = (msg) => {
+        const eb = document.getElementById('authErrBox');
+        if (eb) { eb.textContent = msg; eb.classList.remove('hidden'); }
+        toast(msg, 'error');
+      };
       document.getElementById('authTabIn').addEventListener('click', () => { state.authTab = 'signin'; renderActiveView(); });
       document.getElementById('authTabUp').addEventListener('click', () => { state.authTab = 'signup'; renderActiveView(); });
-      document.getElementById('googleLoginBtn').addEventListener('click', () => {
-        const savedEmails = state.savedGoogleAccounts || [];
-        openModal(`
-          <div class="text-center mb-3">
-            <div class="w-10 h-10 rounded-full bg-teal-50 text-teal-700 font-bold flex items-center justify-center mx-auto mb-2">G</div>
-            <h2 class="text-lg font-bold">Choose a Google Account</h2>
-            <p class="text-xs text-slate-500">Enter your Gmail ID to continue to DO EASY</p>
-          </div>
-          ${savedEmails.length ? `
-            <div class="space-y-1.5 mb-3">
-              ${savedEmails.map(em => `<button type="button" data-pick-gmail="${em}" class="w-full text-left px-3 py-2 border rounded-xl text-xs font-semibold hover:bg-slate-50 flex items-center justify-between"><span>${em}</span><span class="text-teal-700">Select →</span></button>`).join('')}
-            </div>
-          ` : ''}
-          <form id="gmailPickForm" class="space-y-3 text-sm">
-            <input name="gmail" type="email" required placeholder="yourname@gmail.com" pattern=".+@.+\..+" class="w-full border rounded-xl px-3 py-2 input-field" />
-            <div class="flex justify-end gap-2">
-              <button type="button" id="cancelModalBtn" class="px-4 py-2 border rounded-xl text-xs">${t('cancel')}</button>
-              <button type="submit" class="px-4 py-2 bg-teal-600 text-white rounded-xl text-xs font-semibold">Continue</button>
-            </div>
-          </form>
-        `);
-        document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
-        document.querySelectorAll('[data-pick-gmail]').forEach(btn => btn.addEventListener('click', () => {
-          const em = btn.getAttribute('data-pick-gmail');
-          state.currentUserEmail = em;
-          state.isSignedIn = true;
-          saveState(); closeModal(); renderAll(); toast(`Signed in as ${em}`);
-        }));
-        document.getElementById('gmailPickForm').addEventListener('submit', (ev) => {
-          ev.preventDefault();
-          const em = String(new FormData(ev.target).get('gmail') || '').trim().toLowerCase();
-          if (!em.includes('@')) { toast('Enter a valid Gmail address', 'warn'); return; }
-          state.savedGoogleAccounts = Array.from(new Set([em, ...(state.savedGoogleAccounts || [])])).slice(0, 5);
-          state.currentUserEmail = em;
-          state.isSignedIn = true;
-          saveState(); closeModal(); renderAll(); toast(`Signed in as ${em}`);
+
+      document.getElementById('googleLoginBtn').addEventListener('click', async () => {
+        if (!sbClient) {
+          showAuthErr('Supabase Anon Key not configured. Add your anon key in index.html to enable Google Sign-In.');
+          return;
+        }
+        const { error } = await sbClient.auth.signInWithOAuth({
+          provider: 'google',
+          options: { redirectTo: window.location.origin }
         });
+        if (error) showAuthErr(error.message);
       });
-      document.getElementById('emailLoginForm').addEventListener('submit', (ev) => {
+
+      document.getElementById('emailLoginForm').addEventListener('submit', async (ev) => {
         ev.preventDefault();
+        if (!sbClient) {
+          showAuthErr('Supabase Anon Key not configured. Authentication requires live Supabase Auth.');
+          return;
+        }
         const fd = new FormData(ev.target);
-        const em = String(fd.get('email') || '').trim().toLowerCase();
-        const pw = String(fd.get('password') || '');
-        state.registeredUsers = state.registeredUsers || {};
-        if (isUp) {
-          state.registeredUsers[em] = { name: String(fd.get('fullName') || ''), pwHash: btoa(pw) };
-          state.authTab = 'signin';
-          saveState(); renderActiveView(); toast('Account created! Now please Login.');
-        } else {
-          const rec = state.registeredUsers[em];
-          if (rec && rec.pwHash !== btoa(pw)) {
-            toast('Incorrect password for this account', 'error');
-            return;
+        const identifier = String(fd.get('email') || '').trim();
+        const password = String(fd.get('password') || '');
+        const isEmail = identifier.includes('@');
+        const btn = document.getElementById('authSubmitBtn');
+        if (btn) btn.disabled = true;
+
+        try {
+          if (isUp) {
+            if (!isEmail) { showAuthErr('Please register with a valid email address.'); return; }
+            const { data, error } = await sbClient.auth.signUp({
+              email: identifier.toLowerCase(),
+              password,
+              options: {
+                emailRedirectTo: window.location.origin,
+                data: { full_name: String(fd.get('fullName') || '').trim() }
+              }
+            });
+            if (error) { showAuthErr(error.message); return; }
+            if (data && data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+              showAuthErr('This email is already registered. Please sign in instead.');
+              return;
+            }
+            state.authTab = 'signin';
+            renderActiveView();
+            toast('Verification link sent to your email! Verify before logging in.');
+          } else {
+            const creds = isEmail ? { email: identifier.toLowerCase(), password } : { phone: identifier, password };
+            const { data, error } = await sbClient.auth.signInWithPassword(creds);
+            if (error) { showAuthErr(error.message || 'Invalid login credentials.'); return; }
+            const user = data && data.user;
+            if (!user || (isEmail && !user.email_confirmed_at) || (!isEmail && !user.phone_confirmed_at)) {
+              await sbClient.auth.signOut();
+              showAuthErr('Please verify your email/phone before accessing the dashboard.');
+              return;
+            }
+            state.currentUserEmail = user.email || user.phone || identifier;
+            state.isSignedIn = true;
+            saveState();
+            renderAll();
+            toast(`Signed in as ${state.currentUserEmail}`);
           }
-          if (!rec) state.registeredUsers[em] = { name: em, pwHash: btoa(pw) };
-          state.currentUserEmail = em;
-          state.isSignedIn = true;
-          saveState(); renderAll(); toast(`Logged in as ${em}`);
+        } finally {
+          if (btn) btn.disabled = false;
         }
       });
       return;
@@ -2685,7 +2703,8 @@
     `);
     document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
     document.getElementById('confirmLogoutBtn').addEventListener('click', () => {
-      state.isSignedIn = false; saveState(); closeModal(); renderAll(); toast('Logged out');
+      if (sbClient) { try { sbClient.auth.signOut(); } catch (err) {} }
+      state.isSignedIn = false; state.currentUserEmail = ''; saveState(); closeModal(); renderAll(); toast('Logged out');
     });
   }
     function openSupportModal() {
@@ -2844,7 +2863,25 @@
   document.getElementById('closeSidebarBtn').addEventListener('click', () => document.getElementById('sidebar').classList.add('-translate-x-full'));
 
   function renderAll() { renderShell(); }
-  renderAll();
+  if (sbClient) {
+    sbClient.auth.getSession().then(({ data }) => {
+      const sess = data && data.session;
+      const usr = sess && sess.user;
+      const verified = !!(usr && (usr.email_confirmed_at || usr.phone_confirmed_at));
+      state.isSignedIn = verified;
+      state.currentUserEmail = verified ? (usr.email || usr.phone || '') : '';
+      renderAll();
+    });
+    sbClient.auth.onAuthStateChange((_event, sess) => {
+      const usr = sess && sess.user;
+      const verified = !!(usr && (usr.email_confirmed_at || usr.phone_confirmed_at));
+      state.isSignedIn = verified;
+      state.currentUserEmail = verified ? (usr.email || usr.phone || '') : '';
+      renderAll();
+    });
+  } else {
+    renderAll();
+  }
 })();
 </script>
 </body>
