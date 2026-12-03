@@ -472,8 +472,65 @@
     state = createDefaultState();
   }
 
+  let cloudSyncTimer = null;
+  let cloudSyncedUid = '';
+  async function pushStateToCloud() {
+    if (!sbClient || !state.isSignedIn || !state.currentUserId) return;
+    try {
+      await sbClient.from('user_workspaces').upsert({
+        user_id: state.currentUserId,
+        state_json: {
+          businesses: state.businesses || [],
+          activeBusinessId: state.activeBusinessId || '',
+          lang: state.lang || 'en',
+          darkMode: !!state.darkMode,
+          termsAccepted: !!state.termsAccepted,
+          updatedAt: state.updatedAt || Date.now()
+        },
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'user_id' });
+    } catch (e) {}
+  }
+
+  async function syncFromCloud(usr) {
+    if (!sbClient || !usr || !usr.id || cloudSyncedUid === usr.id) return;
+    cloudSyncedUid = usr.id;
+    state.currentUserId = usr.id;
+    try {
+      const { data, error } = await sbClient
+        .from('user_workspaces')
+        .select('state_json')
+        .eq('user_id', usr.id)
+        .maybeSingle();
+      if (error) return;
+      const cs = data && data.state_json;
+      if (cs && Array.isArray(cs.businesses) && cs.businesses.length > 0) {
+        const localEmpty = !state.businesses || state.businesses.length === 0;
+        const cloudNewer = Number(cs.updatedAt || 0) > Number(state.updatedAt || 0);
+        if (localEmpty || cloudNewer) {
+          state.businesses = cs.businesses;
+          if (cs.activeBusinessId) state.activeBusinessId = cs.activeBusinessId;
+          if (cs.lang) state.lang = cs.lang;
+          if (typeof cs.darkMode === 'boolean') state.darkMode = cs.darkMode;
+          if (cs.termsAccepted) state.termsAccepted = true;
+          state.updatedAt = cs.updatedAt || Date.now();
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+          renderAll();
+          toast('Cloud business data synced!');
+        }
+      } else if (state.businesses && state.businesses.length > 0) {
+        pushStateToCloud();
+      }
+    } catch (e) {}
+  }
+
   function saveState() {
+    state.updatedAt = Date.now();
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+    if (sbClient && state.isSignedIn && state.currentUserId) {
+      clearTimeout(cloudSyncTimer);
+      cloudSyncTimer = setTimeout(pushStateToCloud, 1000);
+    }
   }
 
   function biz() {
@@ -622,6 +679,10 @@
     document.getElementById('subUtrForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const utr = String(new FormData(e.target).get('utr') || '').trim();
+      if (!/^\d{12}$/.test(utr)) {
+        toast('Please enter a valid 12-digit numeric UPI UTR number', 'error');
+        return;
+      }
       const expDate = new Date(Date.now() + 30 * 86400000).toISOString();
       b.pendingSubscription = { plan: planName, utr, date: todayISO(), expiresAt: expDate, status: 'pending_verification' };
       saveState(); closeModal(); renderAll(); toast(`UTR ${utr} submitted for ${planName} verification!`);
@@ -807,12 +868,12 @@
           </button>
           <div class="relative flex py-2 items-center mb-3">
             <div class="flex-grow border-t border-slate-200"></div>
-            <span class="flex-shrink mx-3 text-[11px] text-slate-400">OR EMAIL / PHONE</span>
+            <span class="flex-shrink mx-3 text-[11px] text-slate-400">OR EMAIL</span>
             <div class="flex-grow border-t border-slate-200"></div>
           </div>
           <form id="emailLoginForm" class="space-y-3 text-sm">
             ${isUp ? '<input name="fullName" type="text" required placeholder="Your Full Name" class="w-full border rounded-xl px-3 py-2 input-field" />' : ''}
-            <input name="email" type="text" required placeholder="Email or Phone Number" class="w-full border rounded-xl px-3 py-2 input-field" />
+            <input name="email" type="text" required placeholder="Email Address" class="w-full border rounded-xl px-3 py-2 input-field" />
             <input name="password" type="password" required minlength="6" placeholder="Password" class="w-full border rounded-xl px-3 py-2 input-field" />
             <button id="authSubmitBtn" type="submit" class="w-full py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-semibold">${isUp ? 'Sign Up & Verify Email' : 'Login'}</button>
           </form>
@@ -1762,10 +1823,14 @@
           </div>
         `);
         document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
-        document.getElementById('confirmDelAcctBtn').addEventListener('click', () => {
+        document.getElementById('confirmDelAcctBtn').addEventListener('click', async () => {
+          if (sbClient) {
+            try { await sbClient.rpc('delete_my_account'); } catch (err) {}
+            try { await sbClient.auth.signOut(); } catch (err) {}
+          }
           try { localStorage.removeItem(STORAGE_KEY); } catch (err) {}
           state = createDefaultState();
-          closeModal(); renderAll(); toast('Account & all local data deleted');
+          closeModal(); renderAll(); toast('Account & all data deleted');
         });
       });
       document.getElementById('importJsonBtn').addEventListener('click', () => {
@@ -2863,6 +2928,7 @@
   document.getElementById('closeSidebarBtn').addEventListener('click', () => document.getElementById('sidebar').classList.add('-translate-x-full'));
 
   function renderAll() { renderShell(); }
+  renderAll();
   if (sbClient) {
     sbClient.auth.getSession().then(({ data }) => {
       const sess = data && data.session;
@@ -2870,6 +2936,13 @@
       const verified = !!(usr && (usr.email_confirmed_at || usr.phone_confirmed_at));
       state.isSignedIn = verified;
       state.currentUserEmail = verified ? (usr.email || usr.phone || '') : '';
+      state.currentUserId = verified ? usr.id : '';
+      renderAll();
+      if (verified) syncFromCloud(usr);
+    }).catch(() => {
+      state.isSignedIn = false;
+      state.currentUserEmail = '';
+      state.currentUserId = '';
       renderAll();
     });
     sbClient.auth.onAuthStateChange((_event, sess) => {
@@ -2877,10 +2950,11 @@
       const verified = !!(usr && (usr.email_confirmed_at || usr.phone_confirmed_at));
       state.isSignedIn = verified;
       state.currentUserEmail = verified ? (usr.email || usr.phone || '') : '';
+      state.currentUserId = verified ? usr.id : '';
+      if (!verified) cloudSyncedUid = '';
       renderAll();
+      if (verified) syncFromCloud(usr);
     });
-  } else {
-    renderAll();
   }
 })();
 </script>
