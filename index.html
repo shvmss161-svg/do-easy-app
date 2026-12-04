@@ -3060,8 +3060,33 @@
       const curPlan = curBiz.plan || 'Free';
       const maxBiz = curPlan === 'Business' ? Infinity : curPlan === 'Pro' ? 3 : 1;
       if (state.businesses.length >= maxBiz) {
-        toast(`${curPlan} plan allows ${maxBiz} business. Upgrade to Pro/Business to add more!`, 'warn');
-        openSubscriptionPayModal('Pro');
+        openModal(`
+          <h2 class="text-lg font-bold mb-1">Add More Businesses</h2>
+          <p class="text-xs text-slate-500 mb-3">Your <strong>${curPlan}</strong> plan allows up to <strong>${maxBiz}</strong> business(es). Choose a plan to add more:</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            ${curPlan !== 'Pro' ? `
+              <div class="p-3.5 rounded-xl border border-teal-200 bg-teal-50/40 flex flex-col justify-between">
+                <div>
+                  <div class="flex justify-between items-center font-bold text-sm mb-1"><span>Pro Plan</span><span class="text-teal-700">₹999/mo</span></div>
+                  <p class="text-slate-600 mb-3">${PLAN_LIMITS.Pro.desc}</p>
+                </div>
+                <button type="button" id="chooseProBizBtn" class="w-full py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-semibold">Upgrade to Pro</button>
+              </div>
+            ` : ''}
+            <div class="p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/40 flex flex-col justify-between ${curPlan === 'Pro' ? 'sm:col-span-2' : ''}">
+              <div>
+                <div class="flex justify-between items-center font-bold text-sm mb-1"><span>Business Plan</span><span class="text-indigo-700">₹2,499/mo</span></div>
+                <p class="text-slate-600 mb-3">${PLAN_LIMITS.Business.desc}</p>
+              </div>
+              <button type="button" id="chooseBizPlanBtn" class="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold">Upgrade to Business</button>
+            </div>
+          </div>
+          <div class="flex justify-end mt-4"><button type="button" id="cancelModalBtn" class="px-4 py-2 border rounded-xl text-xs">${t('cancel')}</button></div>
+        `);
+        document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
+        const pBtn = document.getElementById('chooseProBizBtn');
+        if (pBtn) pBtn.addEventListener('click', () => openSubscriptionPayModal('Pro'));
+        document.getElementById('chooseBizPlanBtn').addEventListener('click', () => openSubscriptionPayModal('Business'));
         return;
       }
     }
