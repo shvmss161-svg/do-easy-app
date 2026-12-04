@@ -1879,8 +1879,38 @@
           <button id="settingsSupportBtn" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-semibold">Contact Support</button>
         </div>
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div class="bg-white border border-slate-200 rounded-2xl p-5 card-surface">
-            <h3 class="font-semibold mb-3">Data Migration & Backup (Preserve Existing Records)</h3>
+          <div class="space-y-6">
+            <form id="editBizProfileForm" class="bg-white border border-slate-200 rounded-2xl p-5 card-surface space-y-3 text-xs">
+              <h3 class="font-semibold text-sm">Edit Business Profile (Store Name &amp; GSTIN)</h3>
+              <div>
+                <label class="block text-[11px] font-semibold mb-1">Business Name *</label>
+                <input name="name" required value="${b.name || ''}" class="w-full border rounded-xl px-3 py-2 input-field" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold mb-1">Business Type / Sector</label>
+                <select name="industry" class="w-full border rounded-xl px-3 py-2 input-field">
+                  ${['Retail & Wholesale','Grocery Shop','Bakery','Milk Shop','Supermarket','Restaurant / Cloud Kitchen','Manufacturing','Construction Materials','Service Business'].map(s => `<option ${b.industry === s ? 'selected' : ''}>${s}</option>`).join('')}
+                </select>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-[11px] font-semibold mb-1">Phone Number</label>
+                  <input name="phone" value="${b.phone || ''}" placeholder="Phone Number" class="w-full border rounded-xl px-3 py-2 input-field" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold mb-1">GSTIN (Optional)</label>
+                  <input name="gstin" value="${b.gstin || ''}" placeholder="GSTIN" class="w-full border rounded-xl px-3 py-2 input-field" />
+                </div>
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold mb-1">Business Address</label>
+                <input name="address" value="${b.address || ''}" placeholder="Business Address" class="w-full border rounded-xl px-3 py-2 input-field" />
+              </div>
+              <button type="submit" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-semibold">Save Business Profile</button>
+            </form>
+
+            <div class="bg-white border border-slate-200 rounded-2xl p-5 card-surface">
+              <h3 class="font-semibold mb-3">Data Migration & Backup (Preserve Existing Records)</h3>
             <p class="text-xs text-slate-500 mb-3">Export your current business JSON or paste JSON from your previous DO EASY deployment to import customers, products, orders, and transactions.</p>
             <div class="flex gap-2 mb-3">
               <button id="exportJsonBtn" class="px-3 py-2 bg-slate-800 text-white rounded-xl text-xs font-semibold">Export Backup JSON</button>
@@ -1889,6 +1919,7 @@
             </div>
             <textarea id="importJsonArea" rows="4" placeholder='{"customers": [...], "products": [...]}' class="w-full border border-slate-300 rounded-xl p-2.5 text-xs mb-2 input-field"></textarea>
             <button id="importJsonBtn" class="px-4 py-2 bg-teal-600 text-white rounded-xl text-xs font-semibold">Import Records into ${b.name}</button>
+            </div>
           </div>
           <div class="bg-white border border-slate-200 rounded-2xl p-5 card-surface space-y-5">
             <div>
@@ -1930,6 +1961,18 @@
         </div>
       `;
       document.getElementById('settingsSupportBtn').addEventListener('click', openSupportModal);
+      document.getElementById('editBizProfileForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const newName = String(fd.get('name') || '').trim();
+        if (!newName) { toast('Business name is required', 'error'); return; }
+        b.name = newName;
+        b.industry = String(fd.get('industry') || b.industry);
+        b.phone = String(fd.get('phone') || '').trim();
+        b.gstin = String(fd.get('gstin') || '').trim();
+        b.address = String(fd.get('address') || '').trim();
+        saveState(); renderAll(); toast('Business profile updated!');
+      });
       document.getElementById('exportJsonBtn').addEventListener('click', () => {
         const blob = new Blob([JSON.stringify(b, null, 2)], { type: 'application/json' });
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${b.name.replace(/\s+/g,'_')}_backup.json`; a.click();
