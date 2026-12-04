@@ -986,6 +986,7 @@
             ${isUp ? '<input name="fullName" type="text" required placeholder="Your Full Name" class="w-full border rounded-xl px-3 py-2 input-field" />' : ''}
             <input name="email" type="text" required placeholder="Email Address" class="w-full border rounded-xl px-3 py-2 input-field" />
             <input name="password" type="password" required minlength="6" placeholder="Password" class="w-full border rounded-xl px-3 py-2 input-field" />
+            ${!isUp ? '<div class="text-right"><button type="button" id="forgotPwdBtn" class="text-xs font-semibold text-teal-700 hover:underline">Forgot Password?</button></div>' : ''}
             <button id="authSubmitBtn" type="submit" class="w-full py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-semibold">${isUp ? 'Sign Up & Verify Email' : 'Login'}</button>
           </form>
         </div>
@@ -997,6 +998,34 @@
       };
       document.getElementById('authTabIn').addEventListener('click', () => { state.authTab = 'signin'; renderActiveView(); });
       document.getElementById('authTabUp').addEventListener('click', () => { state.authTab = 'signup'; renderActiveView(); });
+
+      const forgotBtn = document.getElementById('forgotPwdBtn');
+      if (forgotBtn) {
+        forgotBtn.addEventListener('click', () => {
+          const curEmail = (document.querySelector('#emailLoginForm input[name="email"]') && document.querySelector('#emailLoginForm input[name="email"]').value.trim()) || '';
+          openModal(`
+            <h2 class="text-lg font-bold mb-1">Reset Password</h2>
+            <p class="text-xs text-slate-500 mb-3">Enter your registered email address to receive a password reset link.</p>
+            <form id="resetPwdEmailForm" class="space-y-3 text-sm">
+              <input name="resetEmail" type="email" required value="${curEmail}" placeholder="Registered Email Address" class="w-full border rounded-xl px-3 py-2 input-field" />
+              <div class="flex justify-end gap-2">
+                <button type="button" id="cancelModalBtn" class="px-3 py-2 border rounded-xl text-xs">${t('cancel')}</button>
+                <button type="submit" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-semibold">Send Reset Link</button>
+              </div>
+            </form>
+          `);
+          document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
+          document.getElementById('resetPwdEmailForm').addEventListener('submit', async (ev) => {
+            ev.preventDefault();
+            if (!sbClient) { showAuthErr('Supabase not configured.'); closeModal(); return; }
+            const em = String(new FormData(ev.target).get('resetEmail') || '').trim().toLowerCase();
+            const { error } = await sbClient.auth.resetPasswordForEmail(em, { redirectTo: window.location.origin });
+            if (error) { toast(error.message, 'error'); return; }
+            closeModal();
+            toast('Password reset link sent! Check your email Inbox / Spam.');
+          });
+        });
+      }
 
       document.getElementById('googleLoginBtn').addEventListener('click', async () => {
         if (!sbClient) {
@@ -3200,7 +3229,7 @@
       state.currentUserId = '';
       renderAll();
     });
-    sbClient.auth.onAuthStateChange((_event, sess) => {
+    sbClient.auth.onAuthStateChange((event, sess) => {
       const usr = sess && sess.user;
       const verified = !!(usr && (usr.email_confirmed_at || usr.phone_confirmed_at));
       state.isSignedIn = verified;
@@ -3209,6 +3238,32 @@
       if (!verified) cloudSyncedUid = '';
       renderAll();
       if (verified) syncFromCloud(usr);
+      if (event === 'PASSWORD_RECOVERY') {
+        openModal(`
+          <h2 class="text-lg font-bold mb-1">Set New Password</h2>
+          <p class="text-xs text-slate-500 mb-3">Enter your new password for <strong>${(usr && usr.email) || 'your account'}</strong>.</p>
+          <form id="newPwdSubmitForm" class="space-y-3 text-sm">
+            <input name="newPwd" type="password" required minlength="6" placeholder="New Password (min 6 chars)" class="w-full border rounded-xl px-3 py-2 input-field" />
+            <input name="confirmPwd" type="password" required minlength="6" placeholder="Confirm New Password" class="w-full border rounded-xl px-3 py-2 input-field" />
+            <div class="flex justify-end gap-2">
+              <button type="button" id="cancelModalBtn" class="px-3 py-2 border rounded-xl text-xs">${t('cancel')}</button>
+              <button type="submit" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-semibold">Update Password</button>
+            </div>
+          </form>
+        `);
+        document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
+        document.getElementById('newPwdSubmitForm').addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const fd = new FormData(ev.target);
+          const p1 = String(fd.get('newPwd') || '');
+          const p2 = String(fd.get('confirmPwd') || '');
+          if (p1 !== p2) { toast('Passwords do not match', 'error'); return; }
+          const { error } = await sbClient.auth.updateUser({ password: p1 });
+          if (error) { toast(error.message, 'error'); return; }
+          closeModal();
+          toast('Password updated successfully!');
+        });
+      }
     });
   }
 })();
