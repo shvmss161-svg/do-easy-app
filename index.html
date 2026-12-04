@@ -2626,6 +2626,8 @@
       </div>
     `);
     document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
+    const invWaBtn = document.getElementById('invWaBtn');
+    if (invWaBtn) invWaBtn.addEventListener('click', () => sendOrderWhatsApp(o.id));
     const applyCustomPrint = (wMm, fPx, shouldPrint) => {
       const el = document.getElementById('printableReceipt');
       const w = Math.max(40, Math.min(250, Number(wMm) || 80));
@@ -3077,8 +3079,6 @@
       </form>
     `);
     document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
-    const invWaBtn = document.getElementById('invWaBtn');
-    if (invWaBtn) invWaBtn.addEventListener('click', () => sendOrderWhatsApp(o.id));
     document.getElementById('newBizForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
