@@ -583,27 +583,52 @@
     return d;
   }
 
-  function buildWhatsAppBillUrl(b, o, overrideNum) {
-    const cust = (b.customers || []).find(c => c.name === o.customerName || c.id === o.customerId);
-    const waNum = overrideNum !== undefined ? normalizeWaPhone(overrideNum) : normalizeWaPhone(o.customerPhone || (cust && (cust.whatsapp || cust.phone)) || '');
+  function buildWhatsAppBillText(b, o) {
     const itemLines = (o.items && o.items.length)
       ? o.items.map((it, i) => `${i + 1}. ${it.name} x ${it.qty} ${it.unit || 'pcs'} = ${fmtMoney(Number(it.qty || 0) * Number(it.price || 0))}`).join('\n')
       : 'Items as per order';
     const upiLine = (b.bankDetails && b.bankDetails.upiId) ? `\nPay via UPI: ${b.bankDetails.upiId}` : '';
-    const msg = [
+    return [
       `*${b.name}*`,
       `Invoice: ${o.orderNumber} | Date: ${o.date || ''}`,
       o.customerName ? `Customer: ${o.customerName}` : '',
       `--------------------`,
       itemLines,
       `--------------------`,
-      Number(o.tax || 0) > 0 ? `GST: ${fmtMoney(o.tax)}` : '',
+      Number(o.gst || o.tax || 0) > 0 ? `GST: ${fmtMoney(o.gst || o.tax)}` : '',
       `*Grand Total: ${fmtMoney(o.total)}*`,
       `Paid: ${fmtMoney(o.paid)} | Balance: ${fmtMoney(o.balance)}`,
       `Status: ${(o.status || 'pending').toUpperCase()}${upiLine}`,
       `Thank you for your business!`
     ].filter(Boolean).join('\n');
+  }
+
+  function buildWhatsAppBillUrl(b, o, overrideNum) {
+    const cust = (b.customers || []).find(c => c.name === o.customerName || c.id === o.customerId);
+    const waNum = overrideNum !== undefined ? normalizeWaPhone(overrideNum) : normalizeWaPhone(o.customerPhone || (cust && (cust.whatsapp || cust.phone)) || '');
+    const msg = buildWhatsAppBillText(b, o);
+    const isAndroid = /Android/i.test(navigator.userAgent || '');
+    if (isAndroid) {
+      return `whatsapp://send?${waNum ? 'phone=' + waNum + '&' : ''}text=${encodeURIComponent(msg)}`;
+    }
     return `https://wa.me/${waNum}?text=${encodeURIComponent(msg)}`;
+  }
+
+  function launchWhatsApp(b, o, waNum) {
+    const msg = buildWhatsAppBillText(b, o);
+    const isAndroid = /Android/i.test(navigator.userAgent || '');
+    const appUrl = `whatsapp://send?${waNum ? 'phone=' + waNum + '&' : ''}text=${encodeURIComponent(msg)}`;
+    const webUrl = `https://wa.me/${waNum}?text=${encodeURIComponent(msg)}`;
+    if (isAndroid) {
+      window.location.href = appUrl;
+      setTimeout(() => {
+        if (document.visibilityState === 'visible') {
+          window.location.href = webUrl;
+        }
+      }, 1200);
+    } else {
+      window.open(webUrl, '_blank', 'noopener') || (window.location.href = webUrl);
+    }
   }
 
   function sendOrderWhatsApp(orderId) {
@@ -614,14 +639,14 @@
     const cust = (b.customers || []).find(c => c.name === o.customerName || c.id === o.customerId);
     const savedNum = normalizeWaPhone(o.customerPhone || (cust && (cust.whatsapp || cust.phone)) || '');
     if (savedNum.length >= 10) {
-      window.location.href = buildWhatsAppBillUrl(b, o, savedNum);
+      launchWhatsApp(b, o, savedNum);
       return;
     }
     openModal(`
       <h2 class="text-lg font-bold mb-1">Send Bill on WhatsApp</h2>
-      <p class="text-xs text-slate-500 mb-3">Enter customer mobile / WhatsApp number for <strong>${o.orderNumber}</strong> (${fmtMoney(o.total)}), or open WhatsApp directly to pick a contact.</p>
+      <p class="text-xs text-slate-500 mb-3">Enter customer's 10-digit WhatsApp number for <strong>${o.orderNumber}</strong> (${fmtMoney(o.total)}) to send the itemized bill directly.</p>
       <form id="waPhonePromptForm" class="space-y-3 text-sm">
-        <input name="waPhone" type="tel" required placeholder="10-digit Mobile / WhatsApp No. (e.g. 9876543210)" class="w-full border rounded-xl px-3 py-2 input-field" />
+        <input name="waPhone" type="tel" required placeholder="10-digit WhatsApp No. (e.g. 9876543210)" class="w-full border rounded-xl px-3 py-2 input-field" />
         <div class="flex flex-wrap justify-between items-center gap-2 pt-1">
           <a href="${buildWhatsAppBillUrl(b, o, '')}" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold">Pick Contact in WhatsApp</a>
           <div class="flex gap-2">
@@ -640,9 +665,8 @@
       o.customerPhone = num;
       if (cust && !cust.whatsapp) cust.whatsapp = num;
       saveState();
-      const url = buildWhatsAppBillUrl(b, o, num);
       closeModal();
-      window.location.href = url;
+      launchWhatsApp(b, o, num);
     });
   }
 
