@@ -779,9 +779,18 @@
         toast('Please enter a valid 12-digit numeric UPI UTR number', 'error');
         return;
       }
+      state.usedUtrs = state.usedUtrs || [];
+      if (state.usedUtrs.includes(utr)) {
+        toast('This UTR number has already been used.', 'error');
+        return;
+      }
       const expDate = new Date(Date.now() + 30 * 86400000).toISOString();
-      b.pendingSubscription = { plan: planName, utr, date: todayISO(), expiresAt: expDate, status: 'pending_verification' };
-      saveState(); closeModal(); renderAll(); toast(`UTR ${utr} submitted for ${planName} verification!`);
+      b.plan = planName;
+      b.planExpiresAt = expDate;
+      b.lastSubscription = { plan: planName, utr, amount: amt, date: todayISO(), expiresAt: expDate, status: 'active' };
+      delete b.pendingSubscription;
+      state.usedUtrs.push(utr);
+      saveState(); closeModal(); renderAll(); toast(`${planName} Plan activated for 30 days! (UTR: ${utr})`);
     });
   }
 
