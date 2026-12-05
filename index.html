@@ -835,6 +835,61 @@
     };
   }
 
+  function computeSmartInventoryAI(b) {
+    const now = Date.now();
+    const ms30 = 30 * 86400000;
+    const validOrders = (b.orders || []).filter(o => o.status !== 'cancelled');
+    const soldMap = {};
+    let earliestTs = now;
+    validOrders.forEach(o => {
+      const ts = o.date ? new Date(o.date).getTime() : now;
+      if (!isNaN(ts) && ts >= now - ms30) {
+        if (ts < earliestTs) earliestTs = ts;
+        (o.items || []).forEach(it => {
+          const key = it.productId || it.name;
+          soldMap[key] = (soldMap[key] || 0) + Number(it.qty || 0);
+        });
+      }
+    });
+    const spanDays = Math.max(1, Math.min(30, Math.ceil((now - earliestTs) / 86400000) || 1));
+    const products = b.products || [];
+
+    const reorderList = [];
+    const velocityList = products.map(p => {
+      const sold30 = Number(soldMap[p.id] || soldMap[p.name] || 0);
+      const dailyRate = sold30 / spanDays;
+      const stock = Number(p.stock || 0);
+      const minSt = Number(p.minStock || 0);
+      const daysLeft = dailyRate > 0 ? Math.floor(stock / dailyRate) : (stock <= minSt ? 0 : 999);
+      const suggestQty = Math.max(minSt * 2 || 10, Math.ceil(dailyRate * 15) - stock);
+      return { p, sold30, dailyRate, stock, minSt, daysLeft, suggestQty: Math.max(1, suggestQty) };
+    });
+
+    velocityList.forEach(v => {
+      if (v.stock <= v.minSt || (v.dailyRate > 0 && v.daysLeft <= 7)) {
+        reorderList.push(v);
+      }
+    });
+    reorderList.sort((a, c) => a.daysLeft - c.daysLeft);
+
+    const sortedBySales = [...velocityList].sort((a, c) => c.sold30 - a.sold30);
+    const topSeller = sortedBySales.find(x => x.sold30 > 0 && x.stock > 0) || sortedBySales[0] || null;
+    const deadStockList = velocityList
+      .filter(v => v.stock > 0 && v.sold30 === 0)
+      .sort((a, c) => (c.stock * Number(c.p.costPrice || c.p.sellingPrice || 0)) - (a.stock * Number(a.p.costPrice || a.p.sellingPrice || 0)));
+    const lockedCash = deadStockList.reduce((s, v) => s + (v.stock * Number(v.p.costPrice || v.p.sellingPrice || 0)), 0);
+    const slowPick = deadStockList[0] || (sortedBySales.length > 1 ? sortedBySales[sortedBySales.length - 1] : null);
+
+    let comboOffer = null;
+    if (topSeller && slowPick && topSeller.p.id !== slowPick.p.id) {
+      const regTotal = Number(topSeller.p.sellingPrice || 0) + Number(slowPick.p.sellingPrice || 0);
+      const comboPrice = Math.max(1, Math.round(regTotal * 0.9));
+      comboOffer = { top: topSeller.p, slow: slowPick.p, regTotal, comboPrice, savings: Math.max(0, regTotal - comboPrice) };
+    }
+
+    return { reorderList, deadStockList, lockedCash, comboOffer, spanDays };
+  }
+
   const NAV_ITEMS = [
     { id: 'dashboard', icon: 'layout-dashboard', key: 'dashboard' },
     { id: 'customers', icon: 'users', key: 'customers' },
@@ -1203,10 +1258,105 @@
             </div>
           </div>
         </div>
+     
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6">
+          <div class="bg-white border border-slate-200 rounded-2xl p-5 card-surface">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h3 class="font-semibold flex items-center gap-1.5"><i data-lucide="sparkles" class="w-4 h-4 text-teal-600"></i> Auto-Reorder &amp; Supplier PO</h3>
+                <p class="text-[11px] text-slate-500 muted-text">Predicts stock-outs from sales speed &amp; builds 1-tap Purchase Orders.</p>
+              </div>
+              <button id="sendPoWaBtn" class="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-semibold">Send PO on WhatsApp</button>
+            </div>
+            <div id="dashSmartReorderBody" class="space-y-2"></div>
+          </div>
+
+          <div class="bg-white border border-slate-200 rounded-2xl p-5 card-surface">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h3 class="font-semibold flex items-center gap-1.5"><i data-lucide="layers" class="w-4 h-4 text-indigo-600"></i> Dead-Stock &amp; Smart Combo AI</h3>
+                <p class="text-[11px] text-slate-500 muted-text">Turns slow-moving inventory into fast cash with smart bundles.</p>
+              </div>
+              <button id="shareComboWaBtn" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold">Share Combo on WhatsApp</button>
+            </div>
+            <div id="dashSmartComboBody" class="space-y-2"></div>
+          </div>
+        </div>
       `;
 
       document.getElementById('dashNewOrderBtn').addEventListener('click', openNewOrderModal);
       document.getElementById('dashAddExpBtn').addEventListener('click', openAddExpenseModal);
+      const aiInv = computeSmartInventoryAI(b);
+      const reorderBox = document.getElementById('dashSmartReorderBody');
+      if (reorderBox) {
+        if (!aiInv.reorderList.length) {
+          reorderBox.innerHTML = '<p class="text-xs text-slate-500 muted-text">All products have healthy stock for the next 7+ days.</p>';
+        } else {
+          reorderBox.innerHTML = aiInv.reorderList.slice(0, 4).map(v => `
+            <div class="flex items-center justify-between p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 text-xs">
+              <div>
+                <div class="font-semibold text-slate-800">${v.p.name}</div>
+                <div class="text-[11px] text-amber-800">Left: ${v.stock} ${v.p.unit} • ${v.daysLeft < 999 ? (v.daysLeft === 0 ? 'Out / Critical' : '~' + v.daysLeft + 'd left') : 'Below Min'}</div>
+              </div>
+              <span class="px-2.5 py-1 rounded-lg bg-white border border-amber-300 font-bold text-amber-900">Order +${v.suggestQty} ${v.p.unit}</span>
+            </div>
+          `).join('');
+        }
+      }
+      const comboBox = document.getElementById('dashSmartComboBody');
+      if (comboBox) {
+        if (!b.products.length) {
+          comboBox.innerHTML = '<p class="text-xs text-slate-500 muted-text">Add products and record sales to unlock Dead-Stock Combo suggestions.</p>';
+        } else {
+          const lockedHtml = aiInv.deadStockList.length
+            ? `<div class="p-2.5 rounded-xl bg-rose-50/70 border border-rose-200 text-xs flex justify-between items-center"><span class="text-rose-900 font-medium">${aiInv.deadStockList.length} Slow/Dead item(s) (0 sales recently)</span><span class="font-bold text-rose-700">${fmtMoney(aiInv.lockedCash)} locked</span></div>`
+            : `<div class="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-800 font-medium">No dead stock detected — all items are moving!</div>`;
+          const comboHtml = aiInv.comboOffer
+            ? `<div class="p-3 rounded-xl bg-indigo-50/60 border border-indigo-200 text-xs"><div class="font-bold text-indigo-900 mb-1">Recommended 10% Smart Combo:</div><div class="text-slate-700">1× <strong>${aiInv.comboOffer.top.name}</strong> + 1× <strong>${aiInv.comboOffer.slow.name}</strong></div><div class="mt-1 text-indigo-700 font-semibold">Combo Price: ${fmtMoney(aiInv.comboOffer.comboPrice)} <span class="line-through text-slate-400 font-normal">${fmtMoney(aiInv.comboOffer.regTotal)}</span> (Save ${fmtMoney(aiInv.comboOffer.savings)})</div></div>`
+            : '';
+          comboBox.innerHTML = lockedHtml + comboHtml;
+        }
+      }
+      const poBtn = document.getElementById('sendPoWaBtn');
+      if (poBtn) {
+        poBtn.addEventListener('click', () => {
+          if (!aiInv.reorderList.length) { toast('No items need reordering right now!'); return; }
+          const poLines = aiInv.reorderList.map((v, idx) => `${idx + 1}. ${v.p.name} — ${v.suggestQty} ${v.p.unit}`).join('\n');
+          const poMsg = `*Purchase Order — ${b.name}*\nDate: ${todayISO()}\n--------------------\nPlease supply the following items:\n${poLines}\n--------------------\nThank you!`;
+          openModal(`
+            <h2 class="text-lg font-bold mb-1">Send Purchase Order on WhatsApp</h2>
+            <p class="text-xs text-slate-500 mb-2">Enter Supplier's 10-digit WhatsApp number (optional):</p>
+            <form id="poWaForm" class="space-y-3 text-sm">
+              <input name="supPhone" type="tel" placeholder="Supplier WhatsApp No. (e.g. 9876543210)" class="w-full border rounded-xl px-3 py-2 input-field" />
+              <textarea rows="5" readonly class="w-full border rounded-xl p-2.5 text-xs bg-slate-50 input-field">${poMsg}</textarea>
+              <div class="flex justify-end gap-2">
+                <button type="button" id="cancelModalBtn" class="px-3 py-2 border rounded-xl text-xs">${t('cancel')}</button>
+                <button type="submit" class="px-4 py-2 bg-teal-600 text-white rounded-xl text-xs font-semibold">Open WhatsApp</button>
+              </div>
+            </form>
+          `);
+          document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
+          document.getElementById('poWaForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const num = normalizeWaPhone(new FormData(e.target).get('supPhone') || '');
+            const url = `https://wa.me/${num}?text=${encodeURIComponent(poMsg)}`;
+            closeModal();
+            const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+            document.body.appendChild(a); a.click(); a.remove();
+          });
+        });
+      }
+      const comboShareBtn = document.getElementById('shareComboWaBtn');
+      if (comboShareBtn) {
+        comboShareBtn.addEventListener('click', () => {
+          if (!aiInv.comboOffer) { toast('Add at least 2 products with sales to generate a Combo Offer!', 'warn'); return; }
+          const c = aiInv.comboOffer;
+          const comboMsg = `*Special Combo Offer from ${b.name}!*\nBuy *${c.top.name}* + *${c.slow.name}* together for just *${fmtMoney(c.comboPrice)}* (Regular ${fmtMoney(c.regTotal)} — Save ${fmtMoney(c.savings)}!).\nLimited stock available. Order now!`;
+          const url = `https://wa.me/?text=${encodeURIComponent(comboMsg)}`;
+          const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+          document.body.appendChild(a); a.click(); a.remove();
+        });
+      }
       document.getElementById('dashLowStockCard').addEventListener('click', () => {
         openModal(`
           <div class="flex items-center justify-between mb-3">
