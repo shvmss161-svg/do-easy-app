@@ -3246,12 +3246,16 @@
             <input name="newPwd" type="password" required minlength="6" placeholder="New Password (min 6 chars)" class="w-full border rounded-xl px-3 py-2 input-field" />
             <input name="confirmPwd" type="password" required minlength="6" placeholder="Confirm New Password" class="w-full border rounded-xl px-3 py-2 input-field" />
             <div class="flex justify-end gap-2">
-              <button type="button" id="cancelModalBtn" class="px-3 py-2 border rounded-xl text-xs">${t('cancel')}</button>
+              <button type="button" id="cancelPwdRecoveryBtn" class="px-3 py-2 border rounded-xl text-xs">${t('cancel')}</button>
               <button type="submit" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-semibold">Update Password</button>
             </div>
           </form>
         `);
-        document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
+        document.getElementById('cancelPwdRecoveryBtn').addEventListener('click', async () => {
+          try { await sbClient.auth.signOut(); } catch (e) {}
+          state.isSignedIn = false; state.currentUserEmail = ''; state.currentUserId = '';
+          closeModal(); renderAll(); toast('Password reset cancelled');
+        });
         document.getElementById('newPwdSubmitForm').addEventListener('submit', async (ev) => {
           ev.preventDefault();
           const fd = new FormData(ev.target);
