@@ -894,6 +894,105 @@
     return { reorderList, allRanked, deadStockList, lockedCash, comboOffer, spanDays };
   }
 
+  function openSingleItemPoModal(b, v) {
+    const p = v.p;
+    const savedSupName = p.supplierName || '';
+    const savedSupPhone = p.supplierPhone || '';
+    const buildMsg = (qty) => `*Purchase Order — ${b.name}*\nDate: ${todayISO()}${savedSupName ? '\nSupplier: ' + savedSupName : ''}\n--------------------\nItem: *${p.name}*\nOrder Qty: *${qty} ${p.unit}*\n(Current Stock: ${p.stock} ${p.unit})\n--------------------\nPlease confirm availability & rate. Thank you!`;
+    openModal(`
+      <h2 class="text-lg font-bold mb-1">Reorder: ${p.name}</h2>
+      <p class="text-xs text-slate-500 mb-3">Stock Left: <strong>${p.stock} ${p.unit}</strong>${v.dailyRate > 0 ? ` • ~${v.daysLeft}d left` : ''}</p>
+      <form id="singlePoForm" class="space-y-3 text-sm">
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-xs font-semibold mb-1">Order Qty (${p.unit}) *</label>
+            <input id="singlePoQty" name="qty" type="number" min="1" step="any" required value="${v.suggestQty}" class="w-full border rounded-xl px-3 py-2 input-field font-semibold" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1">Supplier Name</label>
+            <input name="supName" value="${savedSupName}" placeholder="e.g. Sri Murugan Traders" class="w-full border rounded-xl px-3 py-2 input-field" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Supplier WhatsApp No. (Auto-filled if saved)</label>
+          <input name="supPhone" type="tel" value="${savedSupPhone}" placeholder="10-digit WhatsApp No. (e.g. 9876543210)" class="w-full border rounded-xl px-3 py-2 input-field" />
+        </div>
+        <textarea id="singlePoMsgBox" rows="4" readonly class="w-full border rounded-xl p-2.5 text-xs bg-slate-50 input-field">${buildMsg(v.suggestQty)}</textarea>
+        <div class="flex flex-wrap justify-between items-center gap-2">
+          <button type="button" id="backToAllReorderBtn" class="px-3 py-2 border rounded-xl text-xs">← All Items</button>
+          <div class="flex gap-2">
+            <button type="button" id="cancelModalBtn" class="px-3 py-2 border rounded-xl text-xs">${t('cancel')}</button>
+            <button type="submit" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-semibold">Send PO on WhatsApp</button>
+          </div>
+        </div>
+      </form>
+    `);
+    document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
+    document.getElementById('backToAllReorderBtn').addEventListener('click', () => openAllReorderModal(b, computeSmartInventoryAI(b)));
+    document.getElementById('singlePoQty').addEventListener('input', (e) => {
+      document.getElementById('singlePoMsgBox').value = buildMsg(e.target.value || 1);
+    });
+    document.getElementById('singlePoForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const q = Number(fd.get('qty') || v.suggestQty);
+      const sName = String(fd.get('supName') || '').trim();
+      const sPhoneRaw = String(fd.get('supPhone') || '').trim();
+      const sPhone = sPhoneRaw ? normalizeWaPhone(sPhoneRaw) : '';
+      if (sName) p.supplierName = sName;
+      if (sPhone) p.supplierPhone = sPhone;
+      if (sName) {
+        let sup = (b.suppliers || []).find(s => s.name.toLowerCase() === sName.toLowerCase());
+        if (!sup) {
+          b.suppliers = b.suppliers || [];
+          b.suppliers.unshift({ id: 's_' + Date.now(), name: sName, phone: sPhone, gstin: '', outstanding: 0 });
+        } else if (sPhone) {
+          sup.phone = sPhone;
+        }
+      }
+      saveState();
+      const url = `https://wa.me/${sPhone}?text=${encodeURIComponent(buildMsg(q))}`;
+      closeModal();
+      const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      document.body.appendChild(a); a.click(); a.remove();
+    });
+  }
+
+  function openAllReorderModal(b, aiInv) {
+    openModal(`
+      <div class="flex items-center justify-between mb-2">
+        <div>
+          <h2 class="text-lg font-bold">Stock Forecast &amp; Reorder (${aiInv.allRanked.length})</h2>
+          <p class="text-[11px] text-slate-500">Tap any item to send a Purchase Order directly to its Supplier on WhatsApp.</p>
+        </div>
+        <button id="cancelModalBtn" class="px-3 py-1 border rounded-xl text-xs">Close</button>
+      </div>
+      <div class="space-y-2 max-h-80 overflow-y-auto pr-1">
+        ${aiInv.allRanked.length === 0 ? '<p class="text-xs text-slate-500 py-4 text-center">No products added yet.</p>' : aiInv.allRanked.map(v => {
+          const urgent = v.stock <= v.minSt || (v.dailyRate > 0 && v.daysLeft <= 7);
+          const daysText = v.dailyRate > 0 ? (v.daysLeft === 0 ? 'Out / Critical' : `~${v.daysLeft}d left`) : (v.stock <= v.minSt ? 'Below Min' : 'Slow / 0 sales');
+          const supTag = v.p.supplierName ? ` • Supplier: ${v.p.supplierName}${v.p.supplierPhone ? ' (' + v.p.supplierPhone + ')' : ''}` : ' • Tap to set supplier';
+          return `
+            <button type="button" data-pick-reorder="${v.p.id}" class="w-full text-left flex items-center justify-between p-3 rounded-xl border transition hover:ring-2 hover:ring-teal-500 ${urgent ? 'bg-amber-50/70 border-amber-200' : 'bg-slate-50 border-slate-200'} text-xs">
+              <div class="pr-2">
+                <div class="font-bold text-slate-800">${v.p.name}</div>
+                <div class="text-[11px] ${urgent ? 'text-amber-800' : 'text-slate-500'}">Left: ${v.stock} ${v.p.unit} • ${daysText}${supTag}</div>
+              </div>
+              <span class="shrink-0 px-2.5 py-1 rounded-lg bg-white border ${urgent ? 'border-amber-300 text-amber-900 font-bold' : 'border-slate-200 text-teal-700 font-semibold'}">${urgent ? 'Order +' + v.suggestQty : 'Reorder'}</span>
+            </button>`;
+        }).join('')}
+      </div>
+    `);
+    document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
+    document.querySelectorAll('[data-pick-reorder]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const pid = btn.getAttribute('data-pick-reorder');
+        const found = aiInv.allRanked.find(x => x.p.id === pid);
+        if (found) openSingleItemPoModal(b, found);
+      });
+    });
+  }
+
   const NAV_ITEMS = [
     { id: 'dashboard', icon: 'layout-dashboard', key: 'dashboard' },
     { id: 'customers', icon: 'users', key: 'customers' },
@@ -1296,27 +1395,18 @@
         if (!aiInv.allRanked.length) {
           reorderBox.innerHTML = '<p class="text-xs text-slate-500 muted-text">Add products to see stock-out forecast for every item.</p>';
         } else {
-          reorderBox.className = 'space-y-2 max-h-64 overflow-y-auto pr-1';
-          reorderBox.innerHTML = aiInv.allRanked.map(v => {
-            const urgent = v.stock <= v.minSt || (v.dailyRate > 0 && v.daysLeft <= 7);
-            const daysText = v.dailyRate > 0
-              ? (v.daysLeft === 0 ? 'Out / Critical' : `~${v.daysLeft}d left`)
-              : (v.stock <= v.minSt ? 'Below Min' : 'Slow / 0 sales');
-            const badgeText = urgent
-              ? `Order +${v.suggestQty} ${v.p.unit}`
-              : (v.dailyRate > 0 ? `Sold: ${v.sold30} ${v.p.unit}` : 'In Stock');
-            const rowCls = urgent ? 'bg-amber-50/70 border-amber-200' : 'bg-slate-50/80 border-slate-200';
-            const subCls = urgent ? 'text-amber-800' : 'text-slate-500';
-            const bdgCls = urgent ? 'bg-white border-amber-300 text-amber-900 font-bold' : 'bg-white border-slate-200 text-slate-700 font-semibold';
-            return `
-            <div class="flex items-center justify-between p-2.5 rounded-xl border text-xs ${rowCls}">
+          const urgentCnt = aiInv.reorderList.length;
+          const topItem = aiInv.allRanked[0];
+          reorderBox.innerHTML = `
+            <button type="button" id="openRankedReorderBtn" class="w-full text-left flex items-center justify-between p-3 rounded-xl border transition hover:ring-2 hover:ring-teal-500 ${urgentCnt > 0 ? 'bg-amber-50/70 border-amber-200' : 'bg-slate-50 border-slate-200'} text-xs">
               <div>
-                <div class="font-semibold text-slate-800">${v.p.name}</div>
-                <div class="text-[11px] ${subCls}">Left: ${v.stock} ${v.p.unit} • ${daysText}</div>
+                <div class="font-bold text-slate-800">Select Item to Reorder (${aiInv.allRanked.length} Products)</div>
+                <div class="text-[11px] ${urgentCnt > 0 ? 'text-amber-800' : 'text-slate-500'}">${urgentCnt > 0 ? `${urgentCnt} urgent • Next: ${topItem.p.name} (~${topItem.daysLeft}d left)` : `Next: ${topItem.p.name} • Click to view all`}</div>
               </div>
-              <span class="px-2.5 py-1 rounded-lg border ${bdgCls}">${badgeText}</span>
-            </div>`;
-          }).join('');
+              <span class="shrink-0 px-2.5 py-1 rounded-lg bg-white border border-teal-300 text-teal-700 font-semibold">View / Select ▾</span>
+            </button>
+          `;
+          document.getElementById('openRankedReorderBtn').addEventListener('click', () => openAllReorderModal(b, aiInv));
         }
       }
       const comboBox = document.getElementById('dashSmartComboBody');
@@ -2564,6 +2654,14 @@
             <label class="block text-xs font-semibold mb-1">Low Stock Alert At</label>
             <input name="minStock" type="number" step="any" min="0" value="5" class="w-full border rounded-xl px-3 py-2 input-field" />
           </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1">Supplier Name (Optional)</label>
+            <input name="supplierName" placeholder="e.g. Sri Traders" class="w-full border rounded-xl px-3 py-2 input-field" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1">Supplier WhatsApp (Optional)</label>
+            <input name="supplierPhone" type="tel" placeholder="10-digit WhatsApp No." class="w-full border rounded-xl px-3 py-2 input-field" />
+          </div>
         </div>
         <div class="flex justify-end gap-2 pt-1"><button type="button" id="cancelModalBtn" class="px-4 py-2 border rounded-xl">${t('cancel')}</button><button type="submit" class="px-4 py-2 bg-teal-600 text-white rounded-xl font-semibold">${t('save')}</button></div>
       </form>
@@ -2574,7 +2672,9 @@
       if (!canAddProduct(biz())) return;
       const fd = new FormData(e.target);
       const stock = Number(fd.get('stock'));
-      const p = { id: 'p_' + Date.now(), name: fd.get('name'), category: fd.get('category'), sku: fd.get('sku'), barcode: '', unit: fd.get('unit'), purchasePrice: Number(fd.get('buy') || 0), sellingPrice: Number(fd.get('sell')), gstRate: Number(fd.get('gst')), stock, minStock: Number(fd.get('minStock')) };
+      const supN = String(fd.get('supplierName') || '').trim();
+      const supP = String(fd.get('supplierPhone') || '').trim();
+      const p = { id: 'p_' + Date.now(), name: fd.get('name'), category: fd.get('category'), sku: fd.get('sku'), barcode: '', unit: fd.get('unit'), purchasePrice: Number(fd.get('buy') || 0), sellingPrice: Number(fd.get('sell')), gstRate: Number(fd.get('gst')), stock, minStock: Number(fd.get('minStock')), supplierName: supN, supplierPhone: supP ? normalizeWaPhone(supP) : '' };
       biz().products.unshift(p);
       biz().stockMovements.unshift({ id: 'sm_' + Date.now(), date: todayISO(), productId: p.id, productName: p.name, type: 'in', qty: stock, prev: 0, next: stock, note: 'Initial product stock' });
       saveState(); closeModal(); renderAll(); toast('Product added');
@@ -2597,6 +2697,8 @@
           <div><label class="block text-xs font-semibold mb-1">Unit</label><select name="unit" class="w-full border rounded-xl px-3 py-2 input-field">
               ${['pcs','kg','g','ltr','ml','bag','box','pack','dozen','ton','sqft'].map(u => `<option value="${u}" ${p.unit === u ? 'selected' : ''}>${u}</option>`).join('')}
             </select></div>
+          <div><label class="block text-xs font-semibold mb-1">Supplier Name</label><input name="supplierName" value="${p.supplierName || ''}" placeholder="Supplier Name" class="w-full border rounded-xl px-3 py-2 input-field" /></div>
+          <div><label class="block text-xs font-semibold mb-1">Supplier WhatsApp</label><input name="supplierPhone" type="tel" value="${p.supplierPhone || ''}" placeholder="10-digit WhatsApp" class="w-full border rounded-xl px-3 py-2 input-field" /></div>
         </div>
         <div class="flex justify-end gap-2"><button type="button" id="cancelModalBtn" class="px-4 py-2 border rounded-xl">${t('cancel')}</button><button type="submit" class="px-4 py-2 bg-teal-600 text-white rounded-xl font-semibold">${t('save')}</button></div>
       </form>
@@ -2611,6 +2713,9 @@
       p.gstRate = Number(fd.get('gst'));
       p.minStock = Number(fd.get('minStock'));
       p.unit = fd.get('unit');
+      p.supplierName = String(fd.get('supplierName') || '').trim();
+      const sp = String(fd.get('supplierPhone') || '').trim();
+      p.supplierPhone = sp ? normalizeWaPhone(sp) : '';
       saveState(); closeModal(); renderAll(); toast('Product & GST updated!');
     });
   }
@@ -2643,10 +2748,16 @@
       <h2 class="text-lg font-bold mb-1">${t('newPurchase')}</h2>
       <p class="text-xs text-slate-500 mb-3">Stock automatically increases when you save a purchase.</p>
       <form id="purForm" class="space-y-3 text-sm">
-        <div>
-          <label class="block text-xs font-semibold mb-1">Supplier Name *</label>
-          <input name="supplierName" list="supList" required placeholder="e.g. Chettinad Supply" value="${b.suppliers[0] ? b.suppliers[0].name : ''}" class="w-full border rounded-xl px-3 py-2 input-field" />
-          <datalist id="supList">${b.suppliers.map(s => `<option value="${s.name}">`).join('')}</datalist>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-xs font-semibold mb-1">Supplier Name *</label>
+            <input name="supplierName" list="supList" required placeholder="e.g. Chettinad Supply" value="${b.suppliers[0] ? b.suppliers[0].name : ''}" class="w-full border rounded-xl px-3 py-2 input-field" />
+            <datalist id="supList">${b.suppliers.map(s => `<option value="${s.name}">`).join('')}</datalist>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1">Supplier WhatsApp</label>
+            <input name="supplierPhone" type="tel" value="${b.suppliers[0] ? (b.suppliers[0].phone || '') : ''}" placeholder="10-digit WhatsApp" class="w-full border rounded-xl px-3 py-2 input-field" />
+          </div>
         </div>
         <div>
           <label class="block text-xs font-semibold mb-1">Product Name *</label>
@@ -2702,10 +2813,14 @@
       e.preventDefault();
       const fd = new FormData(e.target);
       const supName = String(fd.get('supplierName')).trim();
+      const supPhoneRaw = String(fd.get('supplierPhone') || '').trim();
+      const supPhone = supPhoneRaw ? normalizeWaPhone(supPhoneRaw) : '';
       let sup = b.suppliers.find(s => s.name.toLowerCase() === supName.toLowerCase());
       if (!sup) {
-        sup = { id: 's_' + Date.now(), name: supName, phone: '', gstin: '', outstanding: 0 };
+        sup = { id: 's_' + Date.now(), name: supName, phone: supPhone, gstin: '', outstanding: 0 };
         b.suppliers.unshift(sup);
+      } else if (supPhone) {
+        sup.phone = supPhone;
       }
       const prodName = String(fd.get('productName')).trim();
       const qty = Number(fd.get('qty'));
@@ -2715,7 +2830,7 @@
       const unitVal = String(fd.get('unit') || 'pcs');
       let prod = b.products.find(p => p.name.toLowerCase() === prodName.toLowerCase());
       if (!prod) {
-        prod = { id: 'p_' + Date.now(), name: prodName, category: 'General', sku: '', barcode: '', unit: unitVal, purchasePrice: price, sellingPrice: sellPrice, gstRate: Number(fd.get('gstRate') ?? 18), stock: 0, minStock: 5 };
+        prod = { id: 'p_' + Date.now(), name: prodName, category: 'General', sku: '', barcode: '', unit: unitVal, purchasePrice: price, sellingPrice: sellPrice, gstRate: Number(fd.get('gstRate') ?? 18), stock: 0, minStock: 5, supplierName: supName, supplierPhone: sup.phone || supPhone };
         b.products.unshift(prod);
       } else {
         prod.purchasePrice = price;
